@@ -264,8 +264,20 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 	finalize := func(rev review.Review, cached bool, usage *review.Usage) review.Review {
 		rev.Issues = review.FilterBySeverity(rev.Issues, f.SeverityThreshold)
 		rev.Questions = review.FilterQuestionsBySeverity(rev.Questions, f.SeverityThreshold)
-		review.Truncate(&rev, maxIssues, maxQuestions)
+		omitted := rev.Summary.OmittedFindings
+		firstLine := ""
+		if len(p.Lines) > 0 {
+			firstLine = p.Lines[0]
+		}
+		if review.Truncate(&rev, maxIssues, maxQuestions, review.TruncateContext{
+			OmittedByModel: omitted,
+			PlanPath:       filepath.Base(p.FilePath),
+			PlanFirstLine:  firstLine,
+		}) {
+			verbose("Output truncated (model reported %d omitted finding(s))", omitted)
+		}
 		rev.Summary = review.ComputeSummary(rev.Issues)
+		rev.Summary.OmittedFindings = omitted
 
 		rev.Tool = "plancritic"
 		rev.Version = version

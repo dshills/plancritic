@@ -95,7 +95,7 @@ func TestGoldenSimpleReview(t *testing.T) {
 	// Verify post-processing pipeline
 	review.SortIssues(rev.Issues)
 	review.SortQuestions(rev.Questions)
-	review.Truncate(&rev, review.DefaultMaxIssues, review.DefaultMaxQuestions)
+	review.Truncate(&rev, review.DefaultMaxIssues, review.DefaultMaxQuestions, review.TruncateContext{})
 	summary := review.ComputeSummary(rev.Issues)
 	if summary.Score != rev.Summary.Score {
 		t.Errorf("recomputed score differs: %d vs %d", summary.Score, rev.Summary.Score)

@@ -172,6 +172,7 @@ Common overrides:
 | `--fast` | false | Use the provider's cheaper, faster tier (`claude-sonnet-5-5`, `gpt-5-mini`, `gemini-2.5-flash-lite`); ignored when `--model` is set |
 | `--effort <level>` | — | Reasoning effort: `low`, `medium`, `high`, `xhigh`, `max` (default: the model's own) |
 | `--max-tokens <n>` | 16384 | Cap LLM response size; a response that hits the cap is salvaged and flagged (`meta.truncated`) rather than failed |
+| `--max-issues <n>` / `--max-questions <n>` | 50 / 20 | Caps on findings. When findings are left out, a WARN notice `ISSUE-TRUNC` (tagged `system`) says how many, and `summary.omitted_findings` carries the count the model reported |
 | `--temperature <float>` | 0.2 | LLM temperature |
 | `--seed <int>` | — | Seed for reproducibility (if supported) |
 | `--severity-threshold` | `info` | Minimum severity to report; the model is told not to generate findings below it |
@@ -284,6 +285,18 @@ The first line is always the verdict summary; `cached`, `truncated`, and
 `degenerate` markers are appended when they apply. `--quiet` prints just that line to stdout, which pairs
 with `--out` for the full report. `--no-quotes` strips evidence quotes from the
 `json` and `md` formats while keeping line references.
+
+## Issue and Question Limits
+
+`--max-issues` (default 50) and `--max-questions` (default 20) cap the output. The
+model is given the same limits and asked for the most severe findings when it has
+more, so it normally stops at the caps itself. To keep that from hiding findings, it
+also reports how many it left out, in `summary.omitted_findings`. Whenever anything
+was left out, by the model or by plancritic cutting a list still over its cap, the
+review gains a WARN issue `ISSUE-TRUNC`, tagged `system`, stating both counts. It
+counts toward `--max-issues`, so the cap remains a hard ceiling, and it sorts like
+any other WARN. A review of exactly `--max-issues` findings with nothing left out is
+returned unchanged.
 
 ## Timeouts and Retries
 

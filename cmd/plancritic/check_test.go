@@ -1938,3 +1938,40 @@ func TestRunCheckEmptyResponseNotDegenerate(t *testing.T) {
 		t.Errorf("empty coverage with a spec should retry and flag, calls = %d", emptyMock.callIdx)
 	}
 }
+
+func TestRunCheckModelOmittedFindingsAddsNotice(t *testing.T) {
+	planPath := writeTempPlan(t, "# Real plan title\n1. Step A")
+	resp := `{"issues":[
+	  {"id":"ISSUE-0001","severity":"INFO","category":"AMBIGUITY","title":"a","description":"d","evidence":[{"source":"plan","path":"plan.md","line_start":2,"line_end":2}],"impact":"i","recommendation":"r","blocking":false}
+	],"questions":[],"summary":{"verdict":"EXECUTABLE_AS_IS","omitted_findings":12}}`
+	mock := &callCountMockProvider{responses: []string{resp}}
+	f := cacheTestFlags(t, nil)
+	f.provider = mock
+	if err := runCheck(context.Background(), planPath, f); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(mock.prompts[0], "set summary.omitted_findings") || !strings.Contains(string(mock.settings[0].OutputSchema), `"omitted_findings"`) {
+		t.Error("the prompt and the structured-output schema should ask for omitted_findings")
+	}
+	rev := readReview(t, f.out)
+	if rev.Summary.OmittedFindings != 12 {
+		t.Errorf("summary should report the model's omitted count, got %d", rev.Summary.OmittedFindings)
+	}
+	if len(rev.Issues) != 2 || rev.Issues[0].ID != review.TruncationID {
+		t.Fatalf("expected the notice (WARN, sorted first) plus the finding: %+v", rev.Issues)
+	}
+	ev := rev.Issues[0].Evidence[0]
+	if ev.Path != "plan.md" || ev.Quote != "# Real plan title" {
+		t.Errorf("notice must cite the real first line: %+v", ev)
+	}
+
+	// The count survives a result-cache hit.
+	g := cacheTestFlags(t, nil)
+	g.provider = mock
+	if err := runCheck(context.Background(), planPath, g); err != nil {
+		t.Fatal(err)
+	}
+	if again := readReview(t, g.out); !again.Meta.Cached || again.Summary.OmittedFindings != 12 || again.Issues[0].ID != review.TruncationID {
+		t.Errorf("a cached review should carry the same notice and count: %+v", again.Summary)
+	}
+}

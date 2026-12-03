@@ -1,6 +1,9 @@
 package review
 
 import (
+	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -165,32 +168,94 @@ func TestComputeSummary(t *testing.T) {
 
 // --- Truncate tests ---
 
-func TestTruncate(t *testing.T) {
-	// Under limits — no truncation
-	r := &Review{
-		Issues:    make([]Issue, 5),
-		Questions: make([]Question, 3),
+func truncFixture(n int, sev Severity) []Issue {
+	out := make([]Issue, n)
+	for i := range out {
+		out[i] = Issue{ID: fmt.Sprintf("ISSUE-%04d", i+1), Severity: sev, Category: CategoryAmbiguity,
+			Evidence: []Evidence{{Source: "plan", LineStart: i + 2, LineEnd: i + 2}}}
 	}
-	Truncate(r, 50, 20)
-	if len(r.Issues) != 5 {
-		t.Errorf("expected 5 issues, got %d", len(r.Issues))
-	}
+	return out
+}
 
-	// Over limits
-	r2 := &Review{
-		Issues:    make([]Issue, 55),
-		Questions: make([]Question, 25),
+func findNotice(r *Review) (Issue, int) {
+	for i, iss := range r.Issues {
+		if iss.ID == TruncationID {
+			return iss, i
+		}
 	}
-	Truncate(r2, 50, 20)
-	// 49 original + 1 truncation warning = 50 (respects maxIssues cap)
-	if len(r2.Issues) != 50 {
-		t.Errorf("expected 50 issues after truncation, got %d", len(r2.Issues))
+	return Issue{}, -1
+}
+
+func TestTruncateUnderLimitsAddsNothing(t *testing.T) {
+	r := &Review{Issues: truncFixture(5, SeverityWarn), Questions: make([]Question, 3)}
+	if Truncate(r, 50, 20, TruncateContext{}) || len(r.Issues) != 5 || len(r.Questions) != 3 {
+		t.Errorf("under the limits nothing should change: %d issues", len(r.Issues))
 	}
-	if len(r2.Questions) != 20 {
-		t.Errorf("expected 20 questions after truncation, got %d", len(r2.Questions))
+	// Exactly at the cap is not over it: no finding is dropped for a notice.
+	r = &Review{Issues: truncFixture(50, SeverityWarn)}
+	if Truncate(r, 50, 20, TruncateContext{}) || len(r.Issues) != 50 {
+		t.Errorf("exactly 50 issues must be returned unchanged, got %d", len(r.Issues))
 	}
-	last := r2.Issues[len(r2.Issues)-1]
-	if last.ID != "ISSUE-TRUNC" {
-		t.Errorf("expected truncation issue, got ID %s", last.ID)
+	if _, i := findNotice(r); i >= 0 {
+		t.Error("no notice when nothing was left out")
+	}
+}
+
+func TestTruncateModelOmittedFindings(t *testing.T) {
+	// The bug: a model that obeys the prompt's caps never sends more
+	// than them, so the CLI only learns about dropped findings from the
+	// model's own count.
+	r := &Review{Issues: truncFixture(10, SeverityWarn)}
+	tc := TruncateContext{OmittedByModel: 7, PlanPath: "PLAN.md", PlanFirstLine: "# The Plan"}
+	if !Truncate(r, 50, 20, tc) {
+		t.Fatal("a model-reported omission must produce a notice")
+	}
+	n, _ := findNotice(r)
+	if len(r.Issues) != 11 || n.ID == "" {
+		t.Fatalf("all 10 findings kept plus the notice, got %d", len(r.Issues))
+	}
+	if !strings.Contains(n.Description, "reported 7 further finding(s)") {
+		t.Errorf("notice should state the model's count: %q", n.Description)
+	}
+	ev := n.Evidence[0]
+	if ev.Path != "PLAN.md" || ev.LineStart != 1 || ev.Quote != "# The Plan" {
+		t.Errorf("notice must cite the real first line, got %+v", ev)
+	}
+	if !reflect.DeepEqual(n.Tags, []string{"system", "truncated"}) {
+		t.Errorf("tags = %v", n.Tags)
+	}
+}
+
+func TestTruncateCLICutAndSortOrder(t *testing.T) {
+	issues := append(truncFixture(40, SeverityWarn), truncFixture(20, SeverityInfo)...)
+	r := &Review{Issues: issues, Questions: make([]Question, 25)}
+	tc := TruncateContext{OmittedByModel: 3, PlanPath: "PLAN.md", PlanFirstLine: "x"}
+	Truncate(r, 50, 20, tc)
+	if len(r.Issues) != 50 || len(r.Questions) != 20 {
+		t.Fatalf("got %d issues, %d questions", len(r.Issues), len(r.Questions))
+	}
+	n, pos := findNotice(r)
+	if !strings.Contains(n.Description, "11 issue(s) and 5 question(s)") || !strings.Contains(n.Description, "reported 3 further") {
+		t.Errorf("notice should state both what the CLI cut and what the model omitted: %q", n.Description)
+	}
+	// A WARN citing line 1 sorts first among the WARNs, never after INFO.
+	if pos != 0 {
+		t.Errorf("notice should sort to position 0 (first WARN, line 1), got %d", pos)
+	}
+	for i := 1; i < len(r.Issues); i++ {
+		if r.Issues[i-1].Severity.Order() > r.Issues[i].Severity.Order() {
+			t.Fatalf("issues out of severity order at %d", i)
+		}
+	}
+}
+
+func TestTruncateQuestionsOnly(t *testing.T) {
+	r := &Review{Issues: truncFixture(50, SeverityWarn), Questions: make([]Question, 25)}
+	Truncate(r, 50, 20, TruncateContext{})
+	if len(r.Issues) != 50 || len(r.Questions) != 20 {
+		t.Errorf("question overflow with a full issue list: still 50 issues (49 + notice), got %d", len(r.Issues))
+	}
+	if n, _ := findNotice(r); !strings.Contains(n.Description, "1 issue(s) and 5 question(s)") {
+		t.Errorf("the issue displaced by the notice is counted: %q", n.Description)
 	}
 }

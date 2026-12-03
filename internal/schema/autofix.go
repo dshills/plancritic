@@ -26,6 +26,11 @@ func AutoFix(r *review.Review, planLineCount int, contextLineCounts map[string]i
 		r.Summary.Verdict = review.VerdictWithClarifications
 	}
 
+	if r.Summary.OmittedFindings < 0 {
+		fixes = append(fixes, fmt.Sprintf("summary.omitted_findings: %d raised to 0", r.Summary.OmittedFindings))
+		r.Summary.OmittedFindings = 0
+	}
+
 	issueIDs := make([]*string, len(r.Issues))
 	for i := range r.Issues {
 		issueIDs[i] = &r.Issues[i].ID

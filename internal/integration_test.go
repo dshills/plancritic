@@ -383,7 +383,7 @@ func TestIntegrationPostProcessing(t *testing.T) {
 	// Apply full post-processing pipeline
 	review.SortIssues(rev.Issues)
 	review.SortQuestions(rev.Questions)
-	review.Truncate(&rev, review.DefaultMaxIssues, review.DefaultMaxQuestions)
+	review.Truncate(&rev, review.DefaultMaxIssues, review.DefaultMaxQuestions, review.TruncateContext{})
 
 	violations := review.CheckGrounding(&rev)
 	review.ApplyGroundingDowngrades(&rev, violations)

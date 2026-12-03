@@ -164,7 +164,7 @@ A specification is provided (role="spec"). In addition to the review, fill "cove
 	if maxQ <= 0 {
 		maxQ = 20
 	}
-	fmt.Fprintf(&tail, "Return at most %d issues and %d questions. If you find more, report the most severe ones.\n", maxIssues, maxQ)
+	fmt.Fprintf(&tail, "Return at most %d issues and %d questions. If you find more, report the most severe ones and set summary.omitted_findings to how many you left out (0 if none).\n", maxIssues, maxQ)
 	switch review.ThresholdOrder(opts.SeverityThreshold) {
 	case 0:
 		tail.WriteString("Report only CRITICAL findings; the caller discards WARN and INFO.\n")
@@ -424,5 +424,6 @@ const schemaChecklists = `  "checklists": [{
   }]`
 
 const schemaSummary = `  "summary": {
-    "verdict": "EXECUTABLE_AS_IS" | "EXECUTABLE_WITH_CLARIFICATIONS" | "NOT_EXECUTABLE"
+    "verdict": "EXECUTABLE_AS_IS" | "EXECUTABLE_WITH_CLARIFICATIONS" | "NOT_EXECUTABLE",
+    "omitted_findings": int
   }`

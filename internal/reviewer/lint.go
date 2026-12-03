@@ -54,7 +54,14 @@ func Lint(planPath string, o LintOptions, version string) (review.Review, error)
 	if maxIssues <= 0 {
 		maxIssues = review.DefaultMaxIssues
 	}
-	review.Truncate(&rev, maxIssues, review.DefaultMaxQuestions)
+	firstLine := ""
+	if len(p.Lines) > 0 {
+		firstLine = p.Lines[0]
+	}
+	review.Truncate(&rev, maxIssues, review.DefaultMaxQuestions, review.TruncateContext{
+		PlanPath:      filepath.Base(planPath),
+		PlanFirstLine: firstLine,
+	})
 	rev.Summary = review.ComputeSummary(rev.Issues)
 	review.AssignFingerprints(&rev)
 	return rev, nil

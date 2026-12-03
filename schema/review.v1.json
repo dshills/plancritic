@@ -36,7 +36,8 @@
         "score": { "type": "integer", "minimum": 0, "maximum": 100 },
         "critical_count": { "type": "integer", "minimum": 0 },
         "warn_count": { "type": "integer", "minimum": 0 },
-        "info_count": { "type": "integer", "minimum": 0 }
+        "info_count": { "type": "integer", "minimum": 0 },
+        "omitted_findings": { "type": "integer", "minimum": 0, "description": "Findings the model reported leaving out to stay within the issue and question limits; present only when non-zero." }
       }
     },
     "issues": {

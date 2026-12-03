@@ -88,8 +88,9 @@ func ModelOutputSchema(shape OutputShape) map[string]any {
 	}, []string{"id", "title", "checks"})
 
 	summary := obj(map[string]any{
-		"verdict": enum([]string{"EXECUTABLE_AS_IS", "EXECUTABLE_WITH_CLARIFICATIONS", "NOT_EXECUTABLE"}, ""),
-	}, []string{"verdict"})
+		"verdict":          enum([]string{"EXECUTABLE_AS_IS", "EXECUTABLE_WITH_CLARIFICATIONS", "NOT_EXECUTABLE"}, ""),
+		"omitted_findings": integer("How many findings were left out to stay within the issue and question limits; 0 if none"),
+	}, []string{"verdict", "omitted_findings"})
 
 	requirement := obj(map[string]any{
 		"id":            str("REQ-NNNN, unique"),

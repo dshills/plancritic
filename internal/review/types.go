@@ -40,6 +40,10 @@ type Summary struct {
 	CriticalCount int     `json:"critical_count"`
 	WarnCount     int     `json:"warn_count"`
 	InfoCount     int     `json:"info_count"`
+	// OmittedFindings is how many findings the model reported leaving
+	// out to stay within the issue and question limits. It comes from the
+	// model and is preserved when the rest of the summary is recomputed.
+	OmittedFindings int `json:"omitted_findings,omitempty"`
 }
 
 // Issue represents a detected problem in the plan.
