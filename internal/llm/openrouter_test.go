@@ -204,6 +204,46 @@ func TestOpenRouterFallbacks(t *testing.T) {
 	}
 }
 
+// upstreamGrammarError is what OpenRouter returns when Anthropic rejects
+// a strict schema as too large: a generic message, with the real reason
+// only inside metadata.raw.
+const upstreamGrammarError = `{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The compiled grammar is too large, which would cause performance issues.\"}}","provider_name":"Anthropic"}}}`
+
+func TestOpenRouterGrammarTooLargeFallsBackToJSONObject(t *testing.T) {
+	noSleep(t)
+	p, bodies, _ := openrouterServer(t, func(b map[string]any) (int, string) {
+		if rf, _ := b["response_format"].(map[string]any); rf["type"] == "json_schema" {
+			return 400, upstreamGrammarError
+		}
+		return 200, openrouterOK
+	})
+	_, _, err := p.Generate(context.Background(), "hi", Settings{Model: "anthropic/claude-opus-5.5", OutputSchema: json.RawMessage(testSchema)})
+	if err != nil {
+		t.Fatalf("fallback should succeed: %v", err)
+	}
+	if len(*bodies) != 2 {
+		t.Fatalf("expected one retry, got %d requests", len(*bodies))
+	}
+	if rf := (*bodies)[1]["response_format"].(map[string]any); rf["type"] != "json_object" {
+		t.Errorf("retry should use json_object: %v", rf)
+	}
+}
+
+func TestOpenRouterErrorTextIncludesUpstreamMessage(t *testing.T) {
+	got := openrouterErrorText([]byte(upstreamGrammarError))
+	want := "error 400 (Provider returned error: Anthropic: The compiled grammar is too large, which would cause performance issues.)"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+
+	// A raw body that is not JSON is shown as is, capped.
+	long := strings.Repeat("x", 400)
+	got = openrouterErrorText([]byte(`{"error":{"message":"Provider returned error","code":502,"metadata":{"raw":"` + long + `"}}}`))
+	if !strings.Contains(got, strings.Repeat("x", 300)+"...") || strings.Contains(got, strings.Repeat("x", 301)) {
+		t.Errorf("non-JSON raw should be capped at 300 bytes: %q", got)
+	}
+}
+
 func TestOpenRouterRetriesTransientStatus(t *testing.T) {
 	noSleep(t)
 	calls := 0

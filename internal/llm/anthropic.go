@@ -136,6 +136,16 @@ func (a *AnthropicProvider) GenerateSegments(ctx context.Context, segments []Seg
 			case reqBody.Thinking != nil && strings.Contains(msg, "thinking"):
 				reqBody.Thinking = nil
 				continue
+			case reqBody.OutputConfig != nil && reqBody.OutputConfig.Format != nil && strings.Contains(msg, "grammar"):
+				// The schema is too large to compile into a constrained-
+				// decoding grammar. Keep effort and drop only the format; the
+				// prompt still carries the schema and the response is
+				// validated locally.
+				reqBody.OutputConfig.Format = nil
+				if reqBody.OutputConfig.Effort == "" {
+					reqBody.OutputConfig = nil
+				}
+				continue
 			case reqBody.OutputConfig != nil && strings.Contains(msg, "output_config"):
 				reqBody.OutputConfig = nil
 				continue

@@ -1587,6 +1587,43 @@ func TestAnthropicDropsOnlyEffortWhenRejected(t *testing.T) {
 	}
 }
 
+func TestAnthropicDropsFormatWhenGrammarTooLarge(t *testing.T) {
+	noSleep(t)
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		bodies = append(bodies, b)
+		if oc, _ := b["output_config"].(map[string]any); oc["format"] != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools."}}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(anthropicResponse{Content: []anthropicContentBlock{{Type: "text", Text: "{}"}}, StopReason: "end_turn"})
+	}))
+	defer srv.Close()
+	p := &AnthropicProvider{apiKey: "k", apiURL: srv.URL, client: srv.Client()}
+	if _, _, err := p.Generate(context.Background(), "hi", Settings{Model: "claude-opus-5-5", Effort: "high", OutputSchema: json.RawMessage(testSchema)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("expected one retry, got %d requests", len(bodies))
+	}
+	oc := bodies[1]["output_config"].(map[string]any)
+	if oc["format"] != nil || oc["effort"] != "high" {
+		t.Errorf("retry should drop the schema but keep effort: %v", oc)
+	}
+
+	// With no effort, the whole output_config goes.
+	bodies = nil
+	if _, _, err := p.Generate(context.Background(), "hi", Settings{Model: "claude-opus-5-5", OutputSchema: json.RawMessage(testSchema)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 2 || bodies[1]["output_config"] != nil {
+		t.Errorf("retry should send no output_config: %d requests, %v", len(bodies), bodies[len(bodies)-1]["output_config"])
+	}
+}
+
 func TestOpenAIReasoningEffortAndTemperatureFallback(t *testing.T) {
 	noSleep(t)
 	var bodies []map[string]any

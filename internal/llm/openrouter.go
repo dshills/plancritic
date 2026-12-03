@@ -125,7 +125,11 @@ func (o *OpenRouterProvider) GenerateSegments(ctx context.Context, segments []Se
 			msg := strings.ToLower(string(data))
 			switch {
 			case reqBody.ResponseFormat != nil && reqBody.ResponseFormat.Type == "json_schema" &&
-				(strings.Contains(msg, "response_format") || strings.Contains(msg, "json_schema") || strings.Contains(msg, "structured")):
+				(strings.Contains(msg, "response_format") || strings.Contains(msg, "json_schema") || strings.Contains(msg, "structured") ||
+					// Anthropic rejects a schema too large to compile as "The
+					// compiled grammar is too large"; OpenRouter passes that
+					// through only in metadata.raw.
+					strings.Contains(msg, "grammar")):
 				reqBody.ResponseFormat = &openaiResponseFormat{Type: "json_object"}
 				continue
 			case reqBody.ResponseFormat != nil && reqBody.ResponseFormat.Type == "json_object" &&
@@ -340,7 +344,11 @@ type openrouterError struct {
 	Code     json.Number `json:"code"`
 	Message  string      `json:"message"`
 	Metadata struct {
-		ErrorType string `json:"error_type"`
+		ErrorType    string `json:"error_type"`
+		ProviderName string `json:"provider_name"`
+		// Raw is the upstream provider's error body, as a string. For a
+		// generic "Provider returned error" it is the only useful detail.
+		Raw string `json:"raw"`
 	} `json:"metadata"`
 }
 
@@ -348,6 +356,12 @@ func (e *openrouterError) describe() string {
 	msg := e.Message
 	if e.Metadata.ErrorType != "" {
 		msg = e.Metadata.ErrorType + ": " + msg
+	}
+	if detail := upstreamErrorMessage(e.Metadata.Raw); detail != "" && detail != e.Message {
+		if e.Metadata.ProviderName != "" {
+			detail = e.Metadata.ProviderName + ": " + detail
+		}
+		msg += ": " + detail
 	}
 	if e.Code != "" {
 		msg = "error " + e.Code.String() + " (" + msg + ")"
@@ -375,4 +389,28 @@ type openrouterResponse struct {
 		} `json:"completion_tokens_details"`
 	} `json:"usage"`
 	Error *openrouterError `json:"error"`
+}
+
+// upstreamErrorMessage pulls the message out of an upstream provider's
+// raw error body (OpenAI and Anthropic both use {"error":{"message"}}),
+// falling back to the trimmed raw text, capped so a large body cannot
+// flood the error line.
+func upstreamErrorMessage(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(raw), &body); err == nil && body.Error.Message != "" {
+		return body.Error.Message
+	}
+	const maxRaw = 300
+	if len(raw) > maxRaw {
+		raw = raw[:maxRaw] + "..."
+	}
+	return raw
 }
