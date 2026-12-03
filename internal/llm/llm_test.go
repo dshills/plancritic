@@ -82,9 +82,10 @@ func TestResolveProviderNone(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
 	_, err := ResolveProvider("", "")
-	if err == nil {
-		t.Error("expected error when no API keys set")
+	if err == nil || !strings.Contains(err.Error(), "OPENROUTER_API_KEY") {
+		t.Errorf("expected an error listing every provider key, got %v", err)
 	}
 }
 

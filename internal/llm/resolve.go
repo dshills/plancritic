@@ -41,8 +41,17 @@ func ResolveProvider(providerFlag, modelFlag string) (Provider, error) {
 				return &modelOverride{Provider: p, model: model}, nil
 			}
 			return p, nil
+		case "openrouter":
+			p, err := NewOpenRouter()
+			if err != nil {
+				return nil, err
+			}
+			if model != "" {
+				return &modelOverride{Provider: p, model: model}, nil
+			}
+			return p, nil
 		default:
-			return nil, fmt.Errorf("unknown provider: %q (valid: anthropic, openai, gemini)", providerFlag)
+			return nil, fmt.Errorf("unknown provider: %q (valid: anthropic, openai, gemini, openrouter)", providerFlag)
 		}
 	}
 
@@ -91,6 +100,20 @@ func ResolveProvider(providerFlag, modelFlag string) (Provider, error) {
 				return nil, err
 			}
 			return &modelOverride{Provider: p, model: modelFlag}, nil
+
+		case strings.HasPrefix(lower, "openrouter:"):
+			p, err := NewOpenRouter()
+			if err != nil {
+				return nil, err
+			}
+			return &modelOverride{Provider: p, model: modelFlag[len("openrouter:"):]}, nil
+
+		case isOpenRouterModelID(lower):
+			p, err := NewOpenRouter()
+			if err != nil {
+				return nil, err
+			}
+			return &modelOverride{Provider: p, model: modelFlag}, nil
 		}
 	}
 
@@ -104,8 +127,13 @@ func ResolveProvider(providerFlag, modelFlag string) (Provider, error) {
 	if os.Getenv("GEMINI_API_KEY") != "" {
 		return NewGemini()
 	}
+	// OpenRouter is checked last so a user who also has a direct
+	// provider key keeps talking to that provider directly.
+	if os.Getenv("OPENROUTER_API_KEY") != "" {
+		return NewOpenRouter()
+	}
 
-	return nil, fmt.Errorf("no LLM provider configured: set ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY, or use --provider")
+	return nil, fmt.Errorf("no LLM provider configured: set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY, or use --provider")
 }
 
 // Unwrap returns the underlying provider if p is a wrapper (e.g. from
@@ -153,10 +181,19 @@ func (m *modelOverride) GenerateSegments(ctx context.Context, segments []Segment
 
 // stripProviderPrefix removes a leading "provider:" prefix from a model name.
 func stripProviderPrefix(model string) string {
-	for _, prefix := range []string{"anthropic:", "openai:", "gemini:"} {
+	for _, prefix := range []string{"anthropic:", "openai:", "gemini:", "openrouter:"} {
 		if strings.HasPrefix(strings.ToLower(model), prefix) {
 			return model[len(prefix):]
 		}
 	}
 	return model
+}
+
+// isOpenRouterModelID reports whether a model ID has OpenRouter's
+// vendor/model form ("anthropic/claude-opus-5.5", "openai/gpt-4o").
+// No direct provider uses a slash, except Gemini's "models/" resource
+// prefix, which is excluded.
+func isOpenRouterModelID(lower string) bool {
+	vendor, rest, ok := strings.Cut(lower, "/")
+	return ok && vendor != "" && rest != "" && vendor != "models"
 }

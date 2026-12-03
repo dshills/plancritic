@@ -83,7 +83,7 @@ func newCheckCmd() *cobra.Command {
 	flags.StringVar(&f.specPath, "spec", envStr("PLANCRITIC_SPEC", ""), "Specification the plan implements; adds a requirement-by-requirement coverage matrix to the result")
 	flags.StringVar(&f.profileName, "profile", envStr("PLANCRITIC_PROFILE", "general"), "Profile name")
 	flags.BoolVar(&f.strict, "strict", envBool("PLANCRITIC_STRICT", false), "Enable strict grounding mode")
-	flags.StringVar(&f.providerName, "provider", envStr("PLANCRITIC_PROVIDER", ""), "LLM provider: anthropic, openai, or gemini")
+	flags.StringVar(&f.providerName, "provider", envStr("PLANCRITIC_PROVIDER", ""), "LLM provider: anthropic, openai, gemini, or openrouter")
 	flags.StringVar(&f.model, "model", envStr("PLANCRITIC_MODEL", ""), "Model ID (e.g., claude-opus-5-5, gpt-5.2, gemini-2.5-flash)")
 	flags.StringVar(&f.effort, "effort", envStr("PLANCRITIC_EFFORT", ""), "Reasoning effort: low, medium, high, xhigh, or max (default: the model's own)")
 	flags.BoolVar(&f.fast, "fast", envBool("PLANCRITIC_FAST", false), "Use the provider's cheaper, faster model tier (ignored when --model is set)")

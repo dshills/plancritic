@@ -15,14 +15,15 @@ import (
 )
 
 var (
-	openaiModelsAPIURL    = "https://api.openai.com/v1/models"
-	anthropicModelsAPIURL = "https://api.anthropic.com/v1/models"
-	geminiModelsAPIURL    = "https://generativelanguage.googleapis.com/v1beta/models"
-	modelsHTTPClient      = &http.Client{Timeout: 20 * time.Second}
-	modelsURLMu           sync.RWMutex
-	modelsCacheMu         sync.Mutex
-	modelsCache           = map[string]modelsCacheEntry{}
-	modelsInFlight        = map[string]*modelsInFlightEntry{}
+	openaiModelsAPIURL     = "https://api.openai.com/v1/models"
+	anthropicModelsAPIURL  = "https://api.anthropic.com/v1/models"
+	geminiModelsAPIURL     = "https://generativelanguage.googleapis.com/v1beta/models"
+	openrouterModelsAPIURL = "https://openrouter.ai/api/v1/models"
+	modelsHTTPClient       = &http.Client{Timeout: 20 * time.Second}
+	modelsURLMu            sync.RWMutex
+	modelsCacheMu          sync.Mutex
+	modelsCache            = map[string]modelsCacheEntry{}
+	modelsInFlight         = map[string]*modelsInFlightEntry{}
 )
 
 const anthropicModelsAPIVersion = "2023-06-01"
@@ -70,7 +71,7 @@ type ModelInfo struct {
 
 func IsSupportedProvider(provider string) bool {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "anthropic", "openai", "gemini":
+	case "anthropic", "openai", "gemini", "openrouter":
 		return true
 	default:
 		return false
@@ -126,6 +127,8 @@ func ListModels(ctx context.Context, provider string) ([]ModelInfo, error) {
 		models, err = listOpenAIModels(fetchCtx)
 	case "gemini":
 		models, err = listGeminiModels(fetchCtx)
+	case "openrouter":
+		models, err = listOpenRouterModels(fetchCtx)
 	default:
 		err = fmt.Errorf("unknown provider %q", provider)
 	}
@@ -231,7 +234,15 @@ func listGeminiModels(ctx context.Context) ([]ModelInfo, error) {
 	return sortedModels(dedupeModels(models)), nil
 }
 
+// defaultModelsMaxBytes caps a provider's model-list response so a
+// misbehaving endpoint cannot exhaust memory.
+const defaultModelsMaxBytes = 512 * 1024
+
 func getModelsJSON(ctx context.Context, endpoint string, headers map[string]string, dst any) error {
+	return getModelsJSONLimit(ctx, endpoint, headers, dst, defaultModelsMaxBytes)
+}
+
+func getModelsJSONLimit(ctx context.Context, endpoint string, headers map[string]string, dst any, maxBodyBytes int) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("creating HTTP request: %w", err)
@@ -244,8 +255,7 @@ func getModelsJSON(ctx context.Context, endpoint string, headers map[string]stri
 		return fmt.Errorf("HTTP request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	const maxBodyBytes = 512 * 1024
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBodyBytes)+1))
 	if err != nil {
 		return fmt.Errorf("reading response body: %w", err)
 	}
@@ -269,6 +279,8 @@ func modelsAPIURL(provider string) string {
 		return anthropicModelsAPIURL
 	case "gemini":
 		return geminiModelsAPIURL
+	case "openrouter":
+		return openrouterModelsAPIURL
 	default:
 		return openaiModelsAPIURL
 	}
@@ -382,4 +394,62 @@ func truncateString(s string, max int) string {
 		max--
 	}
 	return s[:max] + "..."
+}
+
+// openrouterModelsMaxBytes is the model-list size cap for OpenRouter.
+const openrouterModelsMaxBytes = 4 << 20
+
+// SetOpenRouterModelsAPIURL overrides the OpenRouter models endpoint (tests).
+func SetOpenRouterModelsAPIURL(u string) {
+	modelsURLMu.Lock()
+	openrouterModelsAPIURL = u
+	modelsURLMu.Unlock()
+	clearModelsCache()
+}
+
+// listOpenRouterModels lists OpenRouter's text models. Models whose
+// output is not text only (image, audio, and video generators) are
+// skipped because a review must come back as text, and batch-only
+// variants (":batch") because a review needs a synchronous response. A
+// model that declares no output modalities is kept.
+func listOpenRouterModels(ctx context.Context) ([]ModelInfo, error) {
+	apiKey := os.Getenv("OPENROUTER_API_KEY")
+	if apiKey == "" {
+		return nil, fmt.Errorf("OPENROUTER_API_KEY environment variable not set")
+	}
+	var payload struct {
+		Data []struct {
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Architecture struct {
+				OutputModalities []string `json:"output_modalities"`
+			} `json:"architecture"`
+		} `json:"data"`
+	}
+	// OpenRouter's catalog carries descriptions and pricing for hundreds
+	// of models (833 KiB for 435 models when this was written), well past
+	// the default cap, so it gets its own larger limit.
+	err := getModelsJSONLimit(ctx, modelsAPIURL("openrouter"), map[string]string{"Authorization": "Bearer " + apiKey}, &payload, openrouterModelsMaxBytes)
+	if err != nil {
+		return nil, err
+	}
+	models := make([]ModelInfo, 0, len(payload.Data))
+	for _, item := range payload.Data {
+		if item.ID == "" || strings.HasSuffix(item.ID, ":batch") || !textOnlyOutput(item.Architecture.OutputModalities) {
+			continue
+		}
+		models = append(models, ModelInfo{ID: item.ID, DisplayName: item.Name})
+	}
+	return sortedModels(models), nil
+}
+
+// textOnlyOutput reports whether a model's declared output modalities
+// are text alone (or undeclared).
+func textOnlyOutput(modalities []string) bool {
+	for _, m := range modalities {
+		if !strings.EqualFold(m, "text") {
+			return false
+		}
+	}
+	return true
 }

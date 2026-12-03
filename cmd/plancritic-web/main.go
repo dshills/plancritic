@@ -93,7 +93,7 @@ func newServeCmd() *cobra.Command {
 
 	flags := cmd.Flags()
 	flags.StringVar(&f.addr, "addr", f.addr, "HTTP listen address")
-	flags.StringVar(&f.ProviderName, "provider", f.ProviderName, "LLM provider: anthropic, openai, or gemini")
+	flags.StringVar(&f.ProviderName, "provider", f.ProviderName, "LLM provider: anthropic, openai, gemini, or openrouter")
 	flags.StringVar(&f.Model, "model", f.Model, "Model ID (e.g., claude-opus-5-5, gpt-5.2)")
 	flags.StringVar(&f.ProfileName, "profile", f.ProfileName, "Default profile name")
 	flags.StringVar(&f.SeverityThreshold, "severity-threshold", f.SeverityThreshold, "Default minimum severity: info, warn, or critical")
@@ -1340,6 +1340,7 @@ const pageTemplate = `<!doctype html>
             <option value="openai" {{if eq .DefaultProvider "openai"}}selected{{end}}>OpenAI</option>
             <option value="anthropic" {{if eq .DefaultProvider "anthropic"}}selected{{end}}>Anthropic</option>
             <option value="gemini" {{if eq .DefaultProvider "gemini"}}selected{{end}}>Gemini</option>
+            <option value="openrouter" {{if eq .DefaultProvider "openrouter"}}selected{{end}}>OpenRouter</option>
           </select>
           <label for="model">Model</label>
           <input id="model" name="model" value="{{.DefaultModel}}" placeholder="gpt-5.2" autocomplete="off" maxlength="120" aria-controls="model_options" aria-expanded="false">

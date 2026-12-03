@@ -239,6 +239,11 @@ func ProviderForModel(model string) string {
 		return "openai"
 	case strings.HasPrefix(model, "gemini:"), strings.HasPrefix(model, "gemini"):
 		return "gemini"
+	case strings.HasPrefix(model, "openrouter:"):
+		return "openrouter"
+	case strings.Contains(model, "/") && !strings.HasPrefix(model, "models/"):
+		// OpenRouter's vendor/model IDs, e.g. "anthropic/claude-opus-5.5".
+		return "openrouter"
 	default:
 		return ""
 	}
@@ -250,6 +255,8 @@ func DefaultModelForProvider(provider string) string {
 		return "gpt-5.2"
 	case "gemini", "google":
 		return "gemini-2.5-flash"
+	case "openrouter":
+		return "anthropic/claude-opus-5.5"
 	default:
 		return "claude-opus-5-5"
 	}

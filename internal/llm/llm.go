@@ -65,6 +65,8 @@ func FastModel(provider string) string {
 		return "gpt-5-mini"
 	case "gemini", "google":
 		return "gemini-2.5-flash-lite"
+	case "openrouter":
+		return openrouterFastModel
 	}
 	return ""
 }

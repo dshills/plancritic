@@ -34,9 +34,34 @@ export ANTHROPIC_API_KEY=sk-ant-...
 
 # OpenAI
 export OPENAI_API_KEY=sk-...
+
+# Gemini
+export GEMINI_API_KEY=...
+
+# OpenRouter (one key for many vendors' models)
+export OPENROUTER_API_KEY=sk-or-...
 ```
 
-If both are set, Anthropic is used by default. Use `--model` to override.
+When several keys are set, auto-detection picks Anthropic, then OpenAI, then Gemini,
+then OpenRouter. Use `--provider` or `--model` to choose explicitly.
+
+### OpenRouter
+
+`--provider openrouter` sends reviews through [OpenRouter](https://openrouter.ai),
+which takes `vendor/model` IDs such as `anthropic/claude-opus-5.5` (the default),
+`openai/gpt-5.2`, or `google/gemini-3.5-flash`. A model ID containing a slash selects
+OpenRouter on its own, as does an `openrouter:` prefix:
+
+```bash
+plancritic check plan.md --model openai/gpt-5.2
+plancritic check plan.md --provider openrouter --fast   # anthropic/claude-sonnet-5.5
+```
+
+Structured output, `--effort` (sent as `reasoning.effort`), and Anthropic prompt
+caching (with the `--cache-ttl` 1-hour tier) are passed through, each dropped and
+retried if the routed model rejects it. Cache and reasoning tokens appear in
+`meta.usage`. OpenRouter can report a provider failure inside an HTTP 200; plancritic
+treats that as a provider error (exit 4).
 
 Defaults are the current generation per provider: `claude-opus-5-5`, `gpt-5.2`, and
 `gemini-2.5-flash`. For inner-loop iteration an agent can pass `--fast` to use the
@@ -143,7 +168,7 @@ Common overrides:
 | `--context <path>` | — | Additional grounding files (repeatable) |
 | `--profile <name>` | `general` | Built-in checklist profile |
 | `--strict` | false | Strict grounding mode (see below) |
-| `--model <id>` | — | Model override (default: `claude-opus-5-5`, `gpt-5.2`, or `gemini-2.5-flash` by provider) |
+| `--model <id>` | — | Model override (default: `claude-opus-5-5`, `gpt-5.2`, `gemini-2.5-flash`, or `anthropic/claude-opus-5.5` on OpenRouter) |
 | `--fast` | false | Use the provider's cheaper, faster tier (`claude-sonnet-5-5`, `gpt-5-mini`, `gemini-2.5-flash-lite`); ignored when `--model` is set |
 | `--effort <level>` | — | Reasoning effort: `low`, `medium`, `high`, `xhigh`, `max` (default: the model's own) |
 | `--max-tokens <n>` | 16384 | Cap LLM response size; a response that hits the cap is salvaged and flagged (`meta.truncated`) rather than failed |
