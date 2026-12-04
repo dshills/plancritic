@@ -78,6 +78,67 @@ therefore asks Gemini 3 for `medium`, which is much faster and shallower; pass
 `--effort high` for deeper reviews. On Gemini 2.5 the budget never exceeds half of
 `--max-tokens`. Verbose token lines show thinking separately as `+N reasoning`.
 
+### Choosing an OpenRouter Model
+
+On 2026-12-04 eleven models reviewed the same plans through OpenRouter, with
+`openai/gpt-6.1-sol` as the baseline. The corpus was 4 Go projects, each a spec
+and a plan. Each plan was reviewed clean and with 5 seeded defects, 3 times
+each, so every model made 24 reviews. The defects were 8 CRITICAL, 8 WARN, and
+4 spec requirements whose plan steps were removed. Every review used `--spec`,
+`--profile go-backend` and the model's default effort.
+
+A defect counted as found when a finding cited a line within 2 of it and matched
+its category or named it, or when the coverage matrix reported its requirement
+as uncovered or partial. No model judged another. The clean plans were first
+calibrated against the baseline, and the real gaps it found were fixed.
+
+| Model | Price in / out ($/M tokens) | Defects found | CRITICAL rated CRITICAL | Clean runs with a CRITICAL | Expected verdict | Failed reviews | $ per review | Seconds per review |
+|---|---|---|---|---|---|---|---|---|
+| `openai/gpt-6.1-sol` (baseline) | 2.00 / 10.00 | 60/60 (100%) | 18/24 (75%) | 0/12 | 23/24 (96%) | 0 | 0.052 | 68 |
+| `anthropic/claude-sonnet-5.5` | 2.00 / 10.00 | 60/60 (100%) | 24/24 (100%) | 0/12 | 24/24 (100%) | 0 | 0.113 | 64 |
+| `z-ai/glm-5.3-flash` | 0.15 / 0.50 | 60/60 (100%) | 24/24 (100%) | 0/12 | 24/24 (100%) | 0 | 0.009 | 90 |
+| `anthropic/claude-haiku-5.5` | 0.10 / 0.50 | 60/60 (100%) | 24/24 (100%) | 1/12 | 23/24 (96%) | 0 | 0.008 | 54 |
+| `deepseek/deepseek-v4.1-flash` | 0.05 / 0.48 | 58/60 (97%) | 24/24 (100%) | 2/11 | 21/23 (91%) | 1 | 0.009 | 84 |
+| `openai/gpt-6-luna` | 0.10 / 0.50 | 54/60 (90%) | 21/24 (88%) | 0/12 | 24/24 (100%) | 0 | 0.003 | 28 |
+| `amazon/ergo-1.0` | 1.00 / 3.00 | 59/60 (98%) | 24/24 (100%) | 1/11 | 22/23 (96%) | 1 | 0.077 | 231 |
+| `z-ai/glm-5.3` | 0.07 / 1.40 | 60/60 (100%) | 24/24 (100%) | 2/12 | 22/24 (92%) | 0 | 0.045 | 212 |
+| `qwen/qwen3.8-flash` | 0.15 / 0.47 | 60/60 (100%) | 24/24 (100%) | 6/12 | 20/24 (83%) | 0 | 0.012 | 237 |
+| `openai/gpt-oss-120b` | 0.03 / 0.19 | 43/60 (72%) | 15/24 (62%) | 1/12 | 20/24 (83%) | 0 | 0.001 | 28 |
+| `google/gemini-3.1-flash-lite` | 0.25 / 1.50 | 31/60 (52%) | 10/24 (42%) | 3/12 | 21/24 (88%) | 0 | 0.004 | 10 |
+
+"Expected verdict" is `NOT_EXECUTABLE` for a seeded plan and anything else for a
+clean one. Prices are OpenRouter's list prices on that day. Cost per review is
+estimated from them, with cached input counted at the full price, so it is an
+upper bound.
+
+What the numbers say:
+
+- **`z-ai/glm-5.3-flash` is the best cheap choice.** It found every defect, rated
+  every CRITICAL correctly, raised no false CRITICAL on a clean plan, and always
+  returned the expected verdict, at about a sixth of the baseline's cost.
+- **`anthropic/claude-sonnet-5.5` was also perfect** and rated severity better than
+  the baseline. It cost about twice as much, because it writes longer reviews.
+- **`anthropic/claude-haiku-5.5` and `deepseek/deepseek-v4.1-flash` are close
+  behind.** Haiku raises the most findings that match no seeded defect. DeepSeek
+  raised 2 false CRITICALs, and one of its reviews failed.
+- **`openai/gpt-6-luna` is the cheapest usable model.** It never raised a false
+  alarm, but it missed some WARN-level defects.
+- **Not suited to gating a plan:**
+  - `qwen/qwen3.8-flash` put a CRITICAL on half of the clean plans.
+  - `z-ai/glm-5.3` once rated 30 issues CRITICAL on one clean plan.
+  - `amazon/ergo-1.0` and these two took close to 4 minutes a review.
+  - `openai/gpt-oss-120b` and `google/gemini-3.1-flash-lite` missed too much.
+
+Read the numbers with care:
+
+- **The seeded defects are fairly plain**, so the strong models all reached 100%. The
+  real differences are in false alarms, severity, speed and cost.
+- **Twelve clean runs per model is few**, so a difference of one or two runs is noise.
+- **The two failed reviews** ended early with an empty or cut-off response. Since
+  v0.3.3 plancritic retries both, so they would no longer fail.
+- **The corpus and harness are not in this repository**, so these results cannot be
+  rerun from it.
+
 > **Privacy note:** Input content (plan and context files, after redaction) is sent to the configured model provider. Redaction is enabled by default.
 
 ## Usage
