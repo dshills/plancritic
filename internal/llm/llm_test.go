@@ -635,7 +635,12 @@ func TestGeminiNon200Status(t *testing.T) {
 }
 
 func TestGeminiMalformedJSON(t *testing.T) {
+	// A 200 whose body is not complete JSON is retried as a dropped
+	// response, then reported as incomplete.
+	noSleep(t)
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`not json`))
 	}))
@@ -646,8 +651,8 @@ func TestGeminiMalformedJSON(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for malformed JSON")
 	}
-	if !strings.Contains(err.Error(), "parse response") {
-		t.Errorf("error should mention parse, got: %s", err.Error())
+	if !strings.Contains(err.Error(), "incomplete response body") || calls != retryMaxAttempts {
+		t.Errorf("expected %d attempts and an incomplete-body error, got %d: %s", retryMaxAttempts, calls, err.Error())
 	}
 }
 
@@ -854,7 +859,12 @@ func TestAnthropicNon200Status(t *testing.T) {
 }
 
 func TestAnthropicMalformedJSON(t *testing.T) {
+	// A 200 whose body is not complete JSON is retried as a dropped
+	// response, then reported as incomplete.
+	noSleep(t)
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`not json at all`))
 	}))
@@ -865,8 +875,8 @@ func TestAnthropicMalformedJSON(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for malformed JSON")
 	}
-	if !strings.Contains(err.Error(), "parse response") {
-		t.Errorf("error should mention parse, got: %s", err.Error())
+	if !strings.Contains(err.Error(), "incomplete response body") || calls != retryMaxAttempts {
+		t.Errorf("expected %d attempts and an incomplete-body error, got %d: %s", retryMaxAttempts, calls, err.Error())
 	}
 }
 
@@ -956,7 +966,12 @@ func TestOpenAINon200Status(t *testing.T) {
 }
 
 func TestOpenAIMalformedJSON(t *testing.T) {
+	// A 200 whose body is not complete JSON is retried as a dropped
+	// response, then reported as incomplete.
+	noSleep(t)
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`not json`))
 	}))
@@ -967,8 +982,8 @@ func TestOpenAIMalformedJSON(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for malformed JSON")
 	}
-	if !strings.Contains(err.Error(), "parse response") {
-		t.Errorf("error should mention parse, got: %s", err.Error())
+	if !strings.Contains(err.Error(), "incomplete response body") || calls != retryMaxAttempts {
+		t.Errorf("expected %d attempts and an incomplete-body error, got %d: %s", retryMaxAttempts, calls, err.Error())
 	}
 }
 

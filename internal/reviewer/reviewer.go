@@ -426,12 +426,17 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 	}
 	var usage llm.Usage
 	calls := 0
+	// unparseable is set when the last generate call failed only because
+	// the model's text was not valid JSON (typically cut off without the
+	// provider reporting a length stop). Such a call is worth one retry.
+	unparseable := false
 	// generate makes one model call and brings its answer to a
 	// schema-valid review: parse, fix mechanical defects locally, then
 	// (if still invalid) one repair call. Token usage and call counts
 	// accumulate across invocations; it runs a second time only when the
 	// first answer is degenerate (see isDegenerate).
 	generate := func() (review.Review, bool, int, error) {
+		unparseable = false
 		var result string
 		var callUsage llm.Usage
 		var err error
@@ -504,6 +509,10 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 			sanitized := llm.SanitizeJSON(result)
 			var rev2 review.Review
 			if err2 := json.Unmarshal([]byte(sanitized), &rev2); err2 != nil {
+				// Only text that is not JSON at all (typically cut off) is
+				// worth another call; well-formed JSON with a wrong field type
+				// would most likely come back the same way.
+				unparseable = !json.Valid([]byte(sanitized))
 				return review.Review{}, false, 0, Errorf(5, "failed to parse LLM response as JSON: %v (pre-sanitize: %v)", err2, err)
 			}
 			rev = rev2
@@ -549,7 +558,20 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 		return rev, truncated, truncatedAt, nil
 	}
 
+	// nextSeed gives a retry a distinct, still reproducible seed: a
+	// provider that honors the seed would otherwise replay the same sample.
+	nextSeed := func() {
+		if settings.Seed != nil {
+			retrySeed := *settings.Seed + 1
+			settings.Seed = &retrySeed
+		}
+	}
 	rev, truncated, truncatedAt, err := generate()
+	if err != nil && unparseable {
+		verbose("Model response was not valid JSON (%v); retrying once", err)
+		nextSeed()
+		rev, truncated, truncatedAt, err = generate()
+	}
 	if err != nil {
 		return review.Review{}, err
 	}
@@ -559,12 +581,7 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 	var retryErr error
 	if degenerate {
 		verbose("Model returned an empty review for a %d-line plan; retrying once", len(p.Lines))
-		if settings.Seed != nil {
-			// A provider that honors the seed would replay the same
-			// empty sample; derive a distinct, still reproducible one.
-			retrySeed := *settings.Seed + 1
-			settings.Seed = &retrySeed
-		}
+		nextSeed()
 		retry, retryTruncated, retryTruncatedAt, err := generate()
 		retryErr = err
 		switch {

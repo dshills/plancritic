@@ -301,10 +301,16 @@ returned unchanged.
 ## Timeouts and Retries
 
 `--timeout` (default `5m`) bounds the whole model call, including retries. Transient
-provider failures (HTTP 408, 429, 500, 502, 503, 504, 529, and dropped connections)
-are retried up to three times with exponential backoff and jitter, honoring a
-`Retry-After` header when the provider sends one. Validation errors (other 4xx) are
-never retried. `--verbose` prints each retry with its reason and delay.
+provider failures (HTTP 408, 429, 500, 502, 503, 504, 529, dropped connections, and
+a 200 response whose body is empty or cut off) are retried up to three times with
+exponential backoff and jitter, honoring a `Retry-After` header when the provider
+sends one. Validation errors (other 4xx) are never retried. `--verbose` prints each
+retry with its reason and delay.
+
+When the model's answer is not valid JSON at all, typically because it stopped
+mid-response without the provider reporting a length limit, plancritic asks once
+more. Both calls count in `meta.usage.calls`. A second unparseable answer fails
+with exit code 5.
 
 ## Result Cache
 

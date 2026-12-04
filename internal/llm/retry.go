@@ -1,7 +1,9 @@
 package llm
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -59,6 +61,15 @@ func retryableStatus(status int) bool {
 	return false
 }
 
+// incompleteBody reports whether a 200 response's body is not complete
+// JSON. Every provider answers with a JSON envelope, so an empty or cut-off
+// body means the connection ended early (OpenRouter, for example, sends
+// keep-alive whitespace while the model works and can close the stream
+// when the upstream provider fails). The same request is worth retrying.
+func incompleteBody(res httpResult) bool {
+	return res.Status == http.StatusOK && !json.Valid(bytes.TrimSpace(res.Body))
+}
+
 // sendWithRetry calls send until it returns a non-retryable result or
 // the attempts are exhausted. Transport errors are retried unless the
 // context is done. A retryable status that persists through the last
@@ -68,7 +79,8 @@ func sendWithRetry(ctx context.Context, provider string, notify RetryNotify, sen
 	var lastErr error
 	for attempt := 1; ; attempt++ {
 		res, err := send(ctx)
-		if err == nil && !retryableStatus(res.Status) {
+		incomplete := err == nil && incompleteBody(res)
+		if err == nil && !retryableStatus(res.Status) && !incomplete {
 			return res, nil
 		}
 
@@ -79,6 +91,9 @@ func sendWithRetry(ctx context.Context, provider string, notify RetryNotify, sen
 			}
 			lastErr = err
 			reason = err.Error()
+		} else if incomplete {
+			lastErr = fmt.Errorf("%s: API returned an incomplete response body after %d attempt(s) (%d bytes, not complete JSON)", provider, attempt, len(res.Body))
+			reason = "incomplete response body"
 		} else {
 			lastErr = fmt.Errorf("%s: API returned %d after %d attempt(s): %s", provider, res.Status, attempt, strings.TrimSpace(string(res.Body)))
 			reason = fmt.Sprintf("HTTP %d", res.Status)

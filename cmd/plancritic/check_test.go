@@ -875,8 +875,61 @@ func TestRunCheckProviderErrorIsNotCached(t *testing.T) {
 	if err := runCheck(context.Background(), planPath, cacheTestFlags(t, mock)); err != nil {
 		t.Fatalf("second run should succeed: %v", err)
 	}
-	if mock.Calls != 2 {
+	// The failed run makes the call and one retry of the unparseable
+	// answer; the second run reaches the model again.
+	if mock.Calls != 3 {
 		t.Errorf("a failed run must not populate the cache, provider calls = %d", mock.Calls)
+	}
+}
+
+func TestRunCheckUnparseableResponseRetriedOnce(t *testing.T) {
+	planPath := writeTempPlan(t, longPlan())
+	valid := validMockResponse()
+	// A response cut off mid-JSON without the provider reporting a
+	// length stop.
+	cut := valid[:len(valid)/2]
+	mock := &callCountMockProvider{responses: []string{cut, valid}}
+	f := cacheTestFlags(t, nil)
+	f.provider = mock
+	f.noLint = true
+	if err := runCheck(context.Background(), planPath, f); err != nil {
+		t.Fatalf("an unparseable response should be retried, got %v", err)
+	}
+	if mock.callIdx != 2 {
+		t.Fatalf("expected the call and one retry, got %d calls", mock.callIdx)
+	}
+	rev := readReview(t, f.out)
+	if rev.Meta.Usage == nil || rev.Meta.Usage.Calls != 2 {
+		t.Errorf("usage should count both calls: %+v", rev.Meta.Usage)
+	}
+	if len(rev.Issues) == 0 {
+		t.Error("the retry's findings should be reported")
+	}
+
+	// Two unparseable answers in a row still fail with a schema error. A
+	// different plan keeps the review above from being served from cache.
+	planPath = writeTempPlan(t, longPlan()+"\n## Notes\nA different plan.\n")
+	mock = &callCountMockProvider{responses: []string{cut, cut, valid}}
+	f = cacheTestFlags(t, nil)
+	f.provider = mock
+	f.noLint = true
+	err := runCheck(context.Background(), planPath, f)
+	if err == nil || mock.callIdx != 2 {
+		t.Fatalf("expected failure after one retry, got err=%v calls=%d", err, mock.callIdx)
+	}
+	var ee *exitErr
+	if !errors.As(err, &ee) || ee.code != 5 {
+		t.Errorf("expected exit code 5, got %v", err)
+	}
+
+	// Well-formed JSON of the wrong shape is not retried.
+	planPath = writeTempPlan(t, longPlan()+"\n## Notes\nA third plan.\n")
+	mock = &callCountMockProvider{responses: []string{`{"issues":"not a list"}`, valid}}
+	f = cacheTestFlags(t, nil)
+	f.provider = mock
+	f.noLint = true
+	if err := runCheck(context.Background(), planPath, f); err == nil || mock.callIdx != 1 {
+		t.Errorf("a wrongly typed JSON answer should fail without a retry, got err=%v calls=%d", err, mock.callIdx)
 	}
 }
 

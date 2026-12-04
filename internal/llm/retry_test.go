@@ -33,13 +33,53 @@ func TestSendWithRetryRecoversFromTransientStatuses(t *testing.T) {
 	res, err := sendWithRetry(context.Background(), "p", nil, func(context.Context) (httpResult, error) {
 		st := statuses[calls]
 		calls++
-		return httpResult{Status: st, Body: []byte("ok")}, nil
+		return httpResult{Status: st, Body: []byte(`{"ok":true}`)}, nil
 	})
 	if err != nil || res.Status != 200 {
 		t.Fatalf("expected success after retries, got status=%d err=%v", res.Status, err)
 	}
 	if calls != 3 {
 		t.Errorf("expected 3 calls, got %d", calls)
+	}
+}
+
+func TestSendWithRetryRetriesIncompleteBody(t *testing.T) {
+	noSleep(t)
+	// An empty body, keep-alive whitespace with nothing after it, and a
+	// cut-off envelope are all dropped responses; the fourth is complete.
+	bodies := []string{"", "  \n\n ", `{"choices":[{"message":{"content":"{\"iss`, `  {"choices":[]}`}
+	calls := 0
+	var reasons []string
+	res, err := sendWithRetry(context.Background(), "p", func(_ int, reason string, _ time.Duration) {
+		reasons = append(reasons, reason)
+	}, func(context.Context) (httpResult, error) {
+		b := bodies[calls]
+		calls++
+		return httpResult{Status: 200, Body: []byte(b)}, nil
+	})
+	if err != nil || string(res.Body) != bodies[3] {
+		t.Fatalf("expected the complete body after retries, got %q err=%v", res.Body, err)
+	}
+	if calls != 4 || len(reasons) != 3 || reasons[0] != "incomplete response body" {
+		t.Errorf("expected 3 retries for incomplete bodies, got calls=%d reasons=%v", calls, reasons)
+	}
+
+	// One that never completes fails with a clear error.
+	calls = 0
+	_, err = sendWithRetry(context.Background(), "p", nil, func(context.Context) (httpResult, error) {
+		calls++
+		return httpResult{Status: 200, Body: []byte("")}, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "incomplete response body after 4 attempt(s)") || calls != retryMaxAttempts {
+		t.Errorf("expected an incomplete-body error after %d attempts, got calls=%d err=%v", retryMaxAttempts, calls, err)
+	}
+
+	// A non-200 body is the caller's to read, complete or not.
+	_, err = sendWithRetry(context.Background(), "p", nil, func(context.Context) (httpResult, error) {
+		return httpResult{Status: 400, Body: []byte("not json")}, nil
+	})
+	if err != nil {
+		t.Errorf("a 400 with a plain-text body must be returned, not retried: %v", err)
 	}
 }
 
@@ -92,7 +132,7 @@ func TestSendWithRetryHonorsRetryAfterAndNotifies(t *testing.T) {
 		if calls == 1 {
 			return httpResult{Status: 429, RetryAfter: "7"}, nil
 		}
-		return httpResult{Status: 200}, nil
+		return httpResult{Status: 200, Body: []byte(`{}`)}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +153,7 @@ func TestSendWithRetryRetriesTransportErrorsButNotCancellation(t *testing.T) {
 		if calls == 1 {
 			return httpResult{}, errors.New("connection reset by peer")
 		}
-		return httpResult{Status: 200}, nil
+		return httpResult{Status: 200, Body: []byte(`{}`)}, nil
 	})
 	if err != nil || res.Status != 200 || calls != 2 {
 		t.Errorf("a transport error should be retried once: calls=%d status=%d err=%v", calls, res.Status, err)
