@@ -109,7 +109,10 @@ type Result struct {
 	Usage      *review.Usage `json:"usage,omitempty"`
 	Truncated  bool          `json:"truncated,omitempty"`
 	Degenerate bool          `json:"degenerate,omitempty"`
-	Grade      *Grade        `json:"grade,omitempty"`
+	// ReducedEffort is set when the review was retried at a lower effort
+	// after the model spent its output cap reasoning.
+	ReducedEffort string `json:"reduced_effort,omitempty"`
+	Grade         *Grade `json:"grade,omitempty"`
 }
 
 // Run makes every review in Jobs(cfg, cases), Parallel at a time, and
@@ -292,6 +295,7 @@ func runJob(ctx context.Context, cfg Config, job Job) Result {
 	res.Usage = rev.Meta.Usage
 	res.Truncated = rev.Meta.Truncated
 	res.Degenerate = rev.Meta.Degenerate
+	res.ReducedEffort = rev.Meta.ReducedEffort
 	return res
 }
 

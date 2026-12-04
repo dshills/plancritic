@@ -98,7 +98,7 @@ func DefaultCheckOptions() CheckOptions {
 	return CheckOptions{
 		Version:           "api",
 		ProfileName:       "general",
-		MaxTokens:         16384,
+		MaxTokens:         0, // the provider default; see llm.Settings
 		MaxIssues:         50,
 		MaxQuestions:      20,
 		Timeout:           "5m",

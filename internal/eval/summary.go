@@ -32,6 +32,7 @@ type ModelStats struct {
 	Seconds        float64
 	Truncated      int
 	Degenerate     int
+	ReducedEffort  int
 	// PerDefect maps "case/defect" to [found, graded].
 	PerDefect map[string][2]int
 }
@@ -66,6 +67,9 @@ func Summarize(results []Result) []ModelStats {
 		}
 		if r.Degenerate {
 			st.Degenerate++
+		}
+		if r.ReducedEffort != "" {
+			st.ReducedEffort++
 		}
 		if g.ExpectedVerdict {
 			st.VerdictOK++
@@ -198,6 +202,9 @@ func Markdown(info SummaryInfo, results []Result) string {
 		}
 		if st.Degenerate > 0 {
 			parts = append(parts, fmt.Sprintf("%d degenerate", st.Degenerate))
+		}
+		if st.ReducedEffort > 0 {
+			parts = append(parts, fmt.Sprintf("%d retried at a lower effort after reasoning used the output cap", st.ReducedEffort))
 		}
 		if st.CleanUncovered > 0 {
 			parts = append(parts, fmt.Sprintf("%d clean run(s) with an UNCOVERED requirement", st.CleanUncovered))

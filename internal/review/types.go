@@ -123,6 +123,11 @@ type Meta struct {
 	// review twice (initial call and one retry). Such a review is never
 	// written to the result cache.
 	Degenerate bool `json:"degenerate,omitempty"`
+	// ReducedEffort is the reasoning effort the review was made at when
+	// plancritic lowered it: the model spent most of its output cap
+	// reasoning at the requested (or default) effort and was cut off, so
+	// the call was retried once a step lower.
+	ReducedEffort string `json:"reduced_effort,omitempty"`
 	// Usage totals the provider tokens spent on this review across the
 	// main call and any repair call. Absent on a result-cache hit.
 	Usage *Usage `json:"usage,omitempty"`

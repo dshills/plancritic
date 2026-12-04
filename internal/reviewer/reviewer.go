@@ -430,6 +430,13 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 	// the model's text was not valid JSON (typically cut off without the
 	// provider reporting a length stop). Such a call is worth one retry.
 	unparseable := false
+	// cutOff records the output cap and reasoning of the last generate
+	// call when the model hit the cap, so a cap spent on reasoning can be
+	// retried at a lower effort.
+	var cutOff struct {
+		hit                  bool
+		maxTokens, reasoning int
+	}
 	// generate makes one model call and brings its answer to a
 	// schema-valid review: parse, fix mechanical defects locally, then
 	// (if still invalid) one repair call. Token usage and call counts
@@ -437,6 +444,7 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 	// first answer is degenerate (see isDegenerate).
 	generate := func() (review.Review, bool, int, error) {
 		unparseable = false
+		cutOff.hit = false
 		var result string
 		var callUsage llm.Usage
 		var err error
@@ -461,6 +469,7 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 			if partial == "" {
 				partial = result
 			}
+			cutOff.hit, cutOff.maxTokens, cutOff.reasoning = true, te.MaxTokens, callUsage.ReasoningTokens
 			if f.Debug {
 				// Keep what the model actually sent; the salvaged text
 				// written below would hide where it stopped.
@@ -470,6 +479,9 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 			}
 			salvaged, ok := llm.SalvageJSON(llm.ExtractJSON(partial))
 			if !ok {
+				if reasoningBound(te.MaxTokens, callUsage.ReasoningTokens) {
+					return review.Review{}, false, 0, Errorf(4, "LLM output truncated at max_tokens=%d after %d tokens of reasoning, and nothing complete could be salvaged; lower --effort or raise --max-tokens", te.MaxTokens, callUsage.ReasoningTokens)
+				}
 				return review.Review{}, false, 0, Errorf(4, "LLM output truncated at max_tokens=%d and nothing complete could be salvaged; raise --max-tokens", te.MaxTokens)
 			}
 			verbose("LLM output truncated at max_tokens=%d; salvaged %d of %d bytes", te.MaxTokens, len(salvaged), len(partial))
@@ -572,6 +584,34 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 		nextSeed()
 		rev, truncated, truncatedAt, err = generate()
 	}
+	// A model that spends most of its output cap reasoning is cut off
+	// before it finishes the answer, and asking again at the same effort
+	// tends to end the same way. One step lower usually leaves room for
+	// the answer, so retry once there.
+	reducedEffort := ""
+	if cutOff.hit && reasoningBound(cutOff.maxTokens, cutOff.reasoning) {
+		from := llm.EffectiveEffort(modelProvider, requestModel, settings.Effort)
+		if lower := llm.LowerEffort(from); lower != "" {
+			verbose("The model spent %d of %d output tokens reasoning at effort %s and was cut off; retrying once at effort %s", cutOff.reasoning, cutOff.maxTokens, from, lower)
+			settings.Effort = lower
+			nextSeed()
+			retry, retryTruncated, retryTruncatedAt, retryErr := generate()
+			switch {
+			// Over a salvaged first answer, take only a retry that finished
+			// with findings; an empty one is checked (and retried) below
+			// only when there is nothing else to keep.
+			case retryErr == nil && (err != nil || (!retryTruncated && !isDegenerate(retry, shape.Coverage, len(p.Lines)))):
+				rev, truncated, truncatedAt, err = retry, retryTruncated, retryTruncatedAt, nil
+				reducedEffort = lower
+			case err == nil:
+				// The first answer was salvaged; keep it, flagged as
+				// truncated, rather than a retry that did no better.
+				verbose("Retry at effort %s did not finish either; keeping the salvaged review", lower)
+			default:
+				err = retryErr
+			}
+		}
+	}
 	if err != nil {
 		return review.Review{}, err
 	}
@@ -667,7 +707,14 @@ func Run(parentCtx context.Context, planPath string, f Options, version string) 
 	})
 	out.Meta.Truncated = truncated
 	out.Meta.Degenerate = degenerate
+	out.Meta.ReducedEffort = reducedEffort
 	return out, nil
+}
+
+// reasoningBound reports whether a response cut off at maxTokens spent at
+// least half of it reasoning, so the cap went to thinking, not the answer.
+func reasoningBound(maxTokens, reasoning int) bool {
+	return maxTokens > 0 && reasoning*2 >= maxTokens
 }
 
 func addUsage(a, b llm.Usage) llm.Usage {
@@ -697,7 +744,7 @@ func truncationNotice(maxTokens int, planName string, planLines []string) review
 		Title:          "Model output truncated",
 		Description:    fmt.Sprintf("The model hit its output cap (max_tokens=%d) before finishing. The findings listed are complete in themselves; any findings it had not yet emitted are missing. This is a notice about the run, not a defect at the cited line.", maxTokens),
 		Impact:         "The review may understate the number and severity of issues.",
-		Recommendation: "Re-run with a higher --max-tokens.",
+		Recommendation: "Re-run with a higher --max-tokens, or a lower --effort if the model spent the cap reasoning.",
 		Evidence: []review.Evidence{
 			{Source: "plan", Path: planName, LineStart: 1, LineEnd: 1, Quote: firstLine},
 		},

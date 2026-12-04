@@ -513,3 +513,83 @@ func TestImpliedProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenRouterDefaultMaxTokens(t *testing.T) {
+	p, bodies, _ := openrouterServer(t, func(map[string]any) (int, string) { return 200, openrouterOK })
+	tests := []struct {
+		s    Settings
+		want float64
+	}{
+		// A reasoning request gets room to reason and still answer.
+		{Settings{Model: "z-ai/glm-5.3-flash"}, 65536},
+		{Settings{Model: "anthropic/claude-sonnet-5.5", Effort: "low"}, 65536},
+		// No reasoning requested: the usual default.
+		{Settings{Model: "anthropic/claude-sonnet-5.5"}, 16384},
+		// An explicit cap always wins.
+		{Settings{Model: "z-ai/glm-5.3-flash", MaxTokens: 4000}, 4000},
+	}
+	for i, tt := range tests {
+		if _, _, err := p.Generate(context.Background(), "hi", tt.s); err != nil {
+			t.Fatal(err)
+		}
+		if got := (*bodies)[i]["max_completion_tokens"]; got != tt.want {
+			t.Errorf("%+v: max_completion_tokens = %v, want %v", tt.s, got, tt.want)
+		}
+	}
+}
+
+func TestLowerEffort(t *testing.T) {
+	for in, want := range map[string]string{"max": "xhigh", "xhigh": "high", "high": "medium", "medium": "low", "low": "", "": "", "ultra": ""} {
+		if got := LowerEffort(in); got != want {
+			t.Errorf("LowerEffort(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestEffectiveEffort(t *testing.T) {
+	or := &OpenRouterProvider{}
+	gem := &GeminiProvider{}
+	tests := []struct {
+		p             Provider
+		model, effort string
+		want          string
+	}{
+		{or, "z-ai/glm-5.3-flash", "", "high"},
+		{or, "anthropic/claude-sonnet-5.5", "", ""},
+		{or, "z-ai/glm-5.3-flash", "low", "low"},
+		{gem, "gemini-3-flash-preview", "", "medium"},
+		{gem, "gemini-2.5-flash", "", ""},
+		{gem, "gemini-3-flash-preview", "max", "high"},
+		{gem, "gemini-2.5-flash", "max", "xhigh"},
+		{&OpenAIProvider{}, "gpt-6.1-sol", "max", "xhigh"},
+		{&OpenAIProvider{}, "gpt-6.1-sol", "high", "high"},
+		{&AnthropicProvider{}, "claude-opus-5-5", "", ""},
+		{&AnthropicProvider{}, "claude-opus-5-5", "max", "max"},
+	}
+	for _, tt := range tests {
+		if got := EffectiveEffort(tt.p, tt.model, tt.effort); got != tt.want {
+			t.Errorf("EffectiveEffort(%s, %q, %q) = %q, want %q", tt.p.Name(), tt.model, tt.effort, got, tt.want)
+		}
+	}
+}
+
+func TestOpenRouterFallsBackFromDefaultCapOn402(t *testing.T) {
+	p, bodies, _ := openrouterServer(t, func(b map[string]any) (int, string) {
+		if b["max_completion_tokens"] == float64(65536) {
+			return 402, `{"error":{"code":402,"message":"This request requires more credits"}}`
+		}
+		return 200, openrouterOK
+	})
+	if _, _, err := p.Generate(context.Background(), "hi", Settings{Model: "z-ai/glm-5.3-flash"}); err != nil {
+		t.Fatalf("a 402 at the default cap should fall back to 16384, got %v", err)
+	}
+	if len(*bodies) != 2 || (*bodies)[1]["max_completion_tokens"] != float64(16384) {
+		t.Errorf("expected a retry at 16384, got %v", *bodies)
+	}
+
+	// A cap the caller chose is not second-guessed.
+	*bodies = nil
+	if _, _, err := p.Generate(context.Background(), "hi", Settings{Model: "z-ai/glm-5.3-flash", MaxTokens: 65536}); err == nil || len(*bodies) != 1 {
+		t.Errorf("an explicit cap should fail on 402 without a retry: err=%v calls=%d", err, len(*bodies))
+	}
+}

@@ -67,7 +67,10 @@ func (o *OpenRouterProvider) GenerateSegments(ctx context.Context, segments []Se
 	}
 	maxTokens := s.MaxTokens
 	if maxTokens <= 0 {
-		maxTokens = 16384
+		maxTokens = openrouterFallbackMaxTokens
+		if openrouterEffort(model, s.Effort) != "" {
+			maxTokens = openrouterReasoningMaxTokens
+		}
 	}
 
 	content, err := openrouterContent(model, segments, s.CacheTTL)
@@ -114,6 +117,15 @@ func (o *OpenRouterProvider) GenerateSegments(ctx context.Context, segments []Se
 		if status == http.StatusOK {
 			respBody = data
 			break
+		}
+		// OpenRouter holds credit for the whole output cap up front, so a
+		// small balance can refuse the larger default cap for reasoning
+		// models (402). Fall back to the usual default rather than fail a
+		// request the balance could pay for; a cap the caller set is kept.
+		if status == http.StatusPaymentRequired && s.MaxTokens <= 0 && reqBody.MaxCompletionTokens > openrouterFallbackMaxTokens {
+			reqBody.MaxCompletionTokens = openrouterFallbackMaxTokens
+			maxTokens = openrouterFallbackMaxTokens
+			continue
 		}
 		// A 400 that names a feature the routed model does not accept is
 		// retried without it, the same safety net the other providers
@@ -196,6 +208,19 @@ func (o *OpenRouterProvider) GenerateSegments(ctx context.Context, segments []Se
 // corpus (eval/README.md) it found 98% of seeded defects at high, against
 // 90% at medium, which missed defects that span plan phases.
 const openrouterDefaultEffort = "high"
+
+// openrouterReasoningMaxTokens is the output cap used when the caller
+// sets none and the request asks for reasoning. Reasoning counts against
+// the cap, and OpenRouter sizes a model's reasoning budget from it, so at
+// 16,384 a model at "high" left too little for the answer:
+// z-ai/glm-5.3-flash failed two of two reviews of a 367-line plan there.
+// The eval corpus ran eleven OpenRouter models at this cap.
+const openrouterReasoningMaxTokens = 65536
+
+// openrouterFallbackMaxTokens is the output cap when the caller sets none
+// and no reasoning is requested, and the cap a reasoning request falls
+// back to when the balance cannot cover openrouterReasoningMaxTokens.
+const openrouterFallbackMaxTokens = 16384
 
 // openrouterEffort returns the reasoning effort to request: the caller's,
 // or the default for any model except Anthropic's. Those do not reason

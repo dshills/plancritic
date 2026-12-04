@@ -88,6 +88,15 @@ therefore asks Gemini 3 for `medium`, which is much faster and shallower; pass
 `--effort high` for deeper reviews. On Gemini 2.5 the budget never exceeds half of
 `--max-tokens`. Verbose token lines show thinking separately as `+N reasoning`.
 
+When a response is cut off at `--max-tokens` after spending at least half of it on
+reasoning, the model ran out of room thinking, not answering. plancritic then retries
+once at one effort step lower (`high` to `medium`), if it knows the effort in use: the
+one you passed, or the default it sends to Gemini 3 and OpenRouter. A finished retry
+replaces the cut-off answer and is marked `"meta": {"reduced_effort": "medium"}`
+(`reduced_effort=medium` in compact output). Otherwise the salvaged first answer is
+kept, or, when nothing could be salvaged, the run fails with exit code 4 and says how
+many tokens went to reasoning.
+
 ### Choosing an OpenRouter Model
 
 On 2026-12-04 eleven models reviewed the same plans through OpenRouter, with
@@ -261,7 +270,7 @@ Common overrides:
 | `--model <id>` | — | Model override (default: `claude-opus-5-5`, `gpt-5.2`, `gemini-2.5-flash`, or `anthropic/claude-opus-5.5` on OpenRouter) |
 | `--fast` | false | Use the provider's cheaper, faster tier (`claude-sonnet-5-5`, `gpt-5-mini`, `gemini-2.5-flash-lite`); ignored when `--model` is set |
 | `--effort <level>` | — | Reasoning effort: `low`, `medium`, `high`, `xhigh`, `max` (default: the model's own, except `medium` for Gemini 3 and `high` for non-Anthropic OpenRouter models) |
-| `--max-tokens <n>` | 16384 | Cap LLM response size; a response that hits the cap is salvaged and flagged (`meta.truncated`) rather than failed |
+| `--max-tokens <n>` | 0 | Cap LLM response size, reasoning included. 0 uses the provider default: 16384, or 65536 for OpenRouter models that reason (16384 if OpenRouter refuses that for low credit). A response that hits the cap is salvaged and flagged (`meta.truncated`) rather than failed |
 | `--max-issues <n>` / `--max-questions <n>` | 50 / 20 | Caps on findings. When findings are left out, a WARN notice `ISSUE-TRUNC` (tagged `system`) says how many, and `summary.omitted_findings` carries the count the model reported |
 | `--temperature <float>` | 0.2 | LLM temperature |
 | `--seed <int>` | — | Seed for reproducibility (if supported) |

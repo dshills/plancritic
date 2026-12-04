@@ -13,8 +13,11 @@ import (
 type Settings struct {
 	Model       string
 	Temperature float64
-	MaxTokens   int
-	Seed        *int
+	// MaxTokens caps the response, reasoning included. 0 uses the
+	// provider default: 16384, or 65536 for OpenRouter requests that ask
+	// for reasoning.
+	MaxTokens int
+	Seed      *int
 	// CachedContentName, when set, asks the provider to reference an
 	// existing provider-side context cache by resource name (e.g.
 	// "cachedContents/abc123" for Gemini). Only honored by providers
@@ -53,6 +56,55 @@ func ValidEffort(e string) bool {
 		}
 	}
 	return false
+}
+
+// LowerEffort returns the effort one step below e, or "" when e is
+// "low", empty or unknown.
+func LowerEffort(e string) string {
+	for i, v := range ValidEfforts {
+		if v == e && i > 0 {
+			return ValidEfforts[i-1]
+		}
+	}
+	return ""
+}
+
+// EffectiveEffort returns the reasoning effort a request with the given
+// effort is made at: the effort itself, or the default plancritic sends
+// for this provider and model when it is empty. Efforts a provider treats
+// alike are reported as the lowest of them (Gemini 3 runs "xhigh" and
+// "max" at its "high" level; OpenAI runs "max" as "xhigh"), so the effort
+// one step below it is a real change. It is "" when the effort is left to
+// the model, whose default plancritic does not know.
+func EffectiveEffort(p Provider, model, effort string) string {
+	model = EffectiveModel(p, model)
+	switch Unwrap(p).(type) {
+	case *OpenRouterProvider:
+		if model == "" {
+			model = openrouterDefaultModel
+		}
+		return openrouterEffort(model, effort)
+	case *GeminiProvider:
+		if strings.HasPrefix(strings.ToLower(strings.TrimPrefix(model, "models/")), "gemini-2.5") {
+			// A thinking budget, capped at half the output allowance;
+			// "xhigh" and "max" get the same budget. See geminiThinking.
+			if effort == "max" {
+				return "xhigh"
+			}
+			return effort
+		}
+		switch effort {
+		case "":
+			return "medium"
+		case "xhigh", "max":
+			return "high"
+		}
+	case *OpenAIProvider:
+		if effort == "max" {
+			return "xhigh"
+		}
+	}
+	return effort
 }
 
 // FastModel returns the cheaper, faster model tier for a provider, used

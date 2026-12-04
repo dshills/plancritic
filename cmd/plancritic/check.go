@@ -88,7 +88,7 @@ func newCheckCmd() *cobra.Command {
 	flags.StringVar(&f.model, "model", envStr("PLANCRITIC_MODEL", ""), "Model ID (e.g., claude-opus-5-5, gpt-5.2, gemini-2.5-flash)")
 	flags.StringVar(&f.effort, "effort", envStr("PLANCRITIC_EFFORT", ""), "Reasoning effort: low, medium, high, xhigh, or max (default: the model's own; medium for Gemini 3, high for non-Anthropic OpenRouter models)")
 	flags.BoolVar(&f.fast, "fast", envBool("PLANCRITIC_FAST", false), "Use the provider's cheaper, faster model tier (ignored when --model is set)")
-	flags.IntVar(&f.maxTokens, "max-tokens", envInt("PLANCRITIC_MAX_TOKENS", 16384), "Max response tokens (a truncated response is salvaged and flagged rather than failed)")
+	flags.IntVar(&f.maxTokens, "max-tokens", envInt("PLANCRITIC_MAX_TOKENS", 0), "Max response tokens; 0 uses the provider default: 16384, or 65536 for OpenRouter models that reason (a truncated response is salvaged and flagged rather than failed)")
 	flags.IntVar(&f.maxIssues, "max-issues", envInt("PLANCRITIC_MAX_ISSUES", 50), "Max issues to return")
 	flags.IntVar(&f.maxQuestions, "max-questions", envInt("PLANCRITIC_MAX_QUESTIONS", 20), "Max questions to return")
 	flags.IntVar(&f.maxInputTokens, "max-input-tokens", envInt("PLANCRITIC_MAX_INPUT_TOKENS", 0), "Max estimated input tokens (0=unlimited)")

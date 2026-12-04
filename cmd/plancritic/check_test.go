@@ -1201,8 +1201,10 @@ func TestRunCheckUnsalvageableTruncationIsProviderError(t *testing.T) {
 func TestMaxTokensDefault(t *testing.T) {
 	t.Setenv("PLANCRITIC_MAX_TOKENS", "")
 	cmd := newCheckCmd()
-	if got := cmd.Flags().Lookup("max-tokens").DefValue; got != "16384" {
-		t.Errorf("--max-tokens default = %s, want 16384", got)
+	// 0 leaves the cap to the provider: 16384, or 65536 for OpenRouter
+	// models that reason.
+	if got := cmd.Flags().Lookup("max-tokens").DefValue; got != "0" {
+		t.Errorf("--max-tokens default = %s, want 0", got)
 	}
 }
 
@@ -2052,5 +2054,143 @@ func TestPreferModelProvider(t *testing.T) {
 				t.Errorf("provider = %q, want %q", f.providerName, tt.want)
 			}
 		})
+	}
+}
+
+// --- output cap spent on reasoning ---
+
+// scriptedCall is one canned provider answer.
+type scriptedCall struct {
+	resp  string
+	err   error
+	usage llm.Usage
+}
+
+// scriptedProvider answers each call from its script, in order, and
+// records the settings of every call.
+type scriptedProvider struct {
+	script   []scriptedCall
+	settings []llm.Settings
+}
+
+func (s *scriptedProvider) Name() string { return "mock" }
+
+func (s *scriptedProvider) Generate(_ context.Context, _ string, st llm.Settings) (string, llm.Usage, error) {
+	s.settings = append(s.settings, st)
+	if len(s.settings) > len(s.script) {
+		return "", llm.Usage{}, errors.New("no more scripted calls")
+	}
+	c := s.script[len(s.settings)-1]
+	return c.resp, c.usage, c.err
+}
+
+// cutOff is a call that hit a 100-token cap after reasoning for the given
+// number of tokens and left the given partial text.
+func cutOff(partial string, reasoning int) scriptedCall {
+	return scriptedCall{resp: partial, err: &llm.TruncatedError{Provider: "mock", MaxTokens: 100, Partial: partial},
+		usage: llm.Usage{OutputTokens: 100, ReasoningTokens: reasoning}}
+}
+
+const unsalvageable = `{"summary":{"verdict":"EXEC`
+
+func salvageablePartial() string {
+	return `{"summary":{"verdict":"EXECUTABLE_AS_IS"},"questions":[],"issues":[` +
+		`{"id":"ISSUE-0001","severity":"WARN","category":"AMBIGUITY","title":"Complete one","description":"d","evidence":[{"source":"plan","path":"plan.md","line_start":1,"line_end":1}],"impact":"i","recommendation":"r","blocking":false},` +
+		`{"id":"ISSUE-0002","severity":"WARN","category":"AMBIGUITY","title":"Cut off mid`
+}
+
+func reasoningFlags(t *testing.T, p llm.Provider, effort string) *checkFlags {
+	t.Helper()
+	f := cacheTestFlags(t, nil)
+	f.provider = p
+	f.effort = effort
+	f.noCache = true
+	return f
+}
+
+func TestReasoningCutOffRetriesAtLowerEffort(t *testing.T) {
+	planPath := writeTempPlan(t, "# Plan\n1. Step A")
+	p := &scriptedProvider{script: []scriptedCall{cutOff(unsalvageable, 90), {resp: validMockResponse()}}}
+	f := reasoningFlags(t, p, "high")
+	if err := runCheck(context.Background(), planPath, f); err != nil {
+		t.Fatalf("the retry at a lower effort should succeed, got %v", err)
+	}
+	if len(p.settings) != 2 || p.settings[0].Effort != "high" || p.settings[1].Effort != "medium" {
+		t.Fatalf("expected a call at high, then one at medium, got %+v", p.settings)
+	}
+	rev := readReview(t, f.out)
+	if rev.Meta.ReducedEffort != "medium" || rev.Meta.Truncated {
+		t.Errorf("meta should record the reduced effort and no truncation: %+v", rev.Meta)
+	}
+	if rev.Meta.Usage == nil || rev.Meta.Usage.Calls != 2 {
+		t.Errorf("usage should count both calls: %+v", rev.Meta.Usage)
+	}
+}
+
+func TestReasoningCutOffKeepsSalvageWhenRetryAlsoCutOff(t *testing.T) {
+	planPath := writeTempPlan(t, "# Plan\n1. Step A")
+	p := &scriptedProvider{script: []scriptedCall{cutOff(salvageablePartial(), 80), cutOff(unsalvageable, 80)}}
+	f := reasoningFlags(t, p, "xhigh")
+	if err := runCheck(context.Background(), planPath, f); err != nil {
+		t.Fatalf("the salvaged first answer should be kept, got %v", err)
+	}
+	if len(p.settings) != 2 || p.settings[1].Effort != "high" {
+		t.Fatalf("expected one retry at high, got %+v", p.settings)
+	}
+	rev := readReview(t, f.out)
+	if !rev.Meta.Truncated || rev.Meta.ReducedEffort != "" {
+		t.Errorf("the kept review is the truncated first one: %+v", rev.Meta)
+	}
+}
+
+func TestCutOffWithoutReasoningIsNotRetried(t *testing.T) {
+	planPath := writeTempPlan(t, "# Plan\n1. Step A")
+	p := &scriptedProvider{script: []scriptedCall{cutOff(salvageablePartial(), 10)}}
+	if err := runCheck(context.Background(), planPath, reasoningFlags(t, p, "high")); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.settings) != 1 {
+		t.Errorf("an answer that was simply long should not be retried, got %d calls", len(p.settings))
+	}
+}
+
+func TestReasoningCutOffAtLowestEffortFails(t *testing.T) {
+	planPath := writeTempPlan(t, "# Plan\n1. Step A")
+	for _, effort := range []string{"low", ""} {
+		p := &scriptedProvider{script: []scriptedCall{cutOff(unsalvageable, 95)}}
+		err := runCheck(context.Background(), planPath, reasoningFlags(t, p, effort))
+		assertExitCode(t, err, 4)
+		if !strings.Contains(err.Error(), "95 tokens of reasoning") || !strings.Contains(err.Error(), "--effort") {
+			t.Errorf("effort %q: the error should say the cap went to reasoning, got %v", effort, err)
+		}
+		// No lower effort ("low"), or the model's own default is unknown ("").
+		if len(p.settings) != 1 {
+			t.Errorf("effort %q: expected no retry, got %d calls", effort, len(p.settings))
+		}
+	}
+}
+
+func TestReasoningCutOffRetryFailureIsReported(t *testing.T) {
+	planPath := writeTempPlan(t, "# Plan\n1. Step A")
+	p := &scriptedProvider{script: []scriptedCall{cutOff(unsalvageable, 90), {err: errors.New("provider down")}}}
+	err := runCheck(context.Background(), planPath, reasoningFlags(t, p, "medium"))
+	assertExitCode(t, err, 4)
+	if !strings.Contains(err.Error(), "provider down") {
+		t.Errorf("the retry's error should be reported, got %v", err)
+	}
+}
+
+func TestReasoningCutOffKeepsSalvageOverEmptyRetry(t *testing.T) {
+	plan := "# Plan\n" + strings.Repeat("1. Step\n", 60)
+	planPath := writeTempPlan(t, plan)
+	empty := `{"summary":{"verdict":"EXECUTABLE_AS_IS"},"issues":[],"questions":[]}`
+	p := &scriptedProvider{script: []scriptedCall{cutOff(salvageablePartial(), 90), {resp: empty}}}
+	f := reasoningFlags(t, p, "high")
+	if err := runCheck(context.Background(), planPath, f); err != nil {
+		t.Fatal(err)
+	}
+	rev := readReview(t, f.out)
+	if !rev.Meta.Truncated || rev.Meta.ReducedEffort != "" || rev.Meta.Degenerate {
+		t.Errorf("an empty retry must not replace the salvaged review: %+v", rev.Meta)
 	}
 }

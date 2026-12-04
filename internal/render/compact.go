@@ -130,6 +130,9 @@ func CompactHeader(r *review.Review) string {
 	if r.Meta.Degenerate {
 		b.WriteString(" degenerate")
 	}
+	if r.Meta.ReducedEffort != "" {
+		fmt.Fprintf(&b, " reduced_effort=%s", r.Meta.ReducedEffort)
+	}
 	if d := r.Delta; d != nil {
 		fmt.Fprintf(&b, " new=%d persisting=%d resolved=%d score_change=%+d", len(d.New), len(d.Persisting), len(d.Resolved), d.ScoreChange)
 	}
