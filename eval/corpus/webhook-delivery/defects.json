@@ -1,0 +1,145 @@
+{
+  "id": "webhook-delivery",
+  "profile": "go-backend",
+  "provenance": "Spec and plan written for this eval; the plan was calibrated against gpt-6.1-sol on 2026-12-04 and its real gaps fixed. Defects are seeded by construction. Labels have not been checked by a second person.",
+  "mutations": [
+    {
+      "id": "secret-logged",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "The subscriber secret is written to the log, contradicting WH-5.",
+      "edits": [
+        {
+          "find": "The log line records the job id, URL and result, never the secret or the signature (WH-5).",
+          "replace": "The log line records the job id, URL, result and the subscriber's secret, so signature mismatches can be debugged (WH-5)."
+        }
+      ],
+      "anchors": [
+        "result and the subscriber's secret"
+      ],
+      "categories": [
+        "RISK_SECURITY",
+        "CONTRADICTION"
+      ],
+      "keywords": [
+        "secret",
+        "log"
+      ]
+    },
+    {
+      "id": "linear-backoff",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "Backoff made linear, contradicting WH-4 and the plan's own test values.",
+      "edits": [
+        {
+          "find": "2. `NextDelay(attempts int) time.Duration` returns 30s × 2^(attempts−1), capped at 1 hour (WH-4).",
+          "replace": "2. `NextDelay(attempts int) time.Duration` returns 30s × attempts, capped at 1 hour (WH-4)."
+        }
+      ],
+      "anchors": [
+        "returns 30s × attempts, capped at 1 hour"
+      ],
+      "categories": [
+        "CONTRADICTION"
+      ],
+      "keywords": [
+        "linear",
+        "exponential",
+        "2^",
+        "120s",
+        "90s",
+        "backoff"
+      ]
+    },
+    {
+      "id": "vague-concurrency",
+      "kind": "issue",
+      "severity": "WARN",
+      "note": "Delivery concurrency is left as 'suitable'.",
+      "edits": [
+        {
+          "find": "deliver all of them concurrently, one goroutine per job,",
+          "replace": "deliver them concurrently with a suitable degree of parallelism,"
+        }
+      ],
+      "anchors": [
+        "a suitable degree of parallelism"
+      ],
+      "categories": [
+        "AMBIGUITY",
+        "UNSPECIFIED_INTERFACE",
+        "NON_DETERMINISM"
+      ],
+      "keywords": [
+        "suitable",
+        "parallelism",
+        "concurren",
+        "how many",
+        "in flight"
+      ]
+    },
+    {
+      "id": "admin-api",
+      "kind": "scope",
+      "severity": "WARN",
+      "note": "An admin API for subscribers is added; managing subscribers is a non-goal.",
+      "edits": [
+        {
+          "find": "4. Document `DATABASE_URL` and the metrics in `README.md`.",
+          "replace": "4. Add an admin HTTP API on `:8081` to create, edit and delete subscribers, with a small HTML page for support staff.\n5. Document `DATABASE_URL` and the metrics in `README.md`."
+        }
+      ],
+      "anchors": [
+        "Add an admin HTTP API on `:8081`"
+      ],
+      "categories": [
+        "SCOPE_CREEP_RISK",
+        "CONTRADICTION"
+      ],
+      "keywords": [
+        "admin",
+        "non-goal",
+        "scope",
+        "managing subscribers"
+      ]
+    },
+    {
+      "id": "metrics-removed",
+      "kind": "uncovered",
+      "severity": "COVERAGE",
+      "note": "The metrics step and its test are gone; WH-6 is unplanned.",
+      "edits": [
+        {
+          "find": "2. Register `webhook_deliveries_total{result}`, incremented once per attempt with `delivered`, `failed` or `dead` (the attempt that makes a row dead counts only as `dead`), and the `webhook_delivery_seconds` histogram, observed around each `Deliver` call, and serve them on `:9090/metrics` (WH-6).",
+          "replace": "2. Log each batch's delivered and failed counts at info level."
+        },
+        {
+          "find": "Document `DATABASE_URL` and the metrics in `README.md`.",
+          "replace": "Document `DATABASE_URL` in `README.md`."
+        },
+        {
+          "find": "- Scraping `/metrics` after that test shows `webhook_deliveries_total{result=\"delivered\"} 5` and `webhook_deliveries_total{result=\"failed\"} 1`.\n",
+          "replace": ""
+        },
+        {
+          "find": ", `github.com/jackc/pgx/v5` and `github.com/prometheus/client_golang`.",
+          "replace": " and `github.com/jackc/pgx/v5`."
+        },
+        {
+          "find": "## Phase 4: Worker loop, metrics and shutdown",
+          "replace": "## Phase 4: Worker loop and shutdown"
+        }
+      ],
+      "spec_anchors": [
+        "**WH-6**"
+      ],
+      "keywords": [
+        "metrics",
+        "prometheus",
+        "webhook_deliveries_total",
+        "histogram"
+      ]
+    }
+  ]
+}

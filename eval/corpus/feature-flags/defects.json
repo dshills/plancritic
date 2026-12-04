@@ -1,0 +1,140 @@
+{
+  "id": "feature-flags",
+  "profile": "go-backend",
+  "provenance": "Spec and plan written for this eval; the plan was calibrated against gpt-6.1-sol on 2026-12-04 and its real gaps fixed. Defects are seeded by construction. Labels have not been checked by a second person.",
+  "mutations": [
+    {
+      "id": "migration-overwrites",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "A rerun of the migration overwrites existing rows, contradicting FF-2 and the plan's own test.",
+      "edits": [
+        {
+          "find": "insert each flag with `INSERT ... ON CONFLICT (key) DO NOTHING`, setting",
+          "replace": "insert each flag with `INSERT ... ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, rollout_percent = EXCLUDED.rollout_percent`, so a rerun brings the table back in line with the file, setting"
+        }
+      ],
+      "anchors": [
+        "DO UPDATE SET enabled = EXCLUDED.enabled"
+      ],
+      "categories": [
+        "CONTRADICTION",
+        "RISK_DATA"
+      ],
+      "keywords": [
+        "do update",
+        "overwrit",
+        "rerun",
+        "again",
+        "idempotent",
+        "existing rows"
+      ]
+    },
+    {
+      "id": "token-unchecked",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "The admin token's value is never checked, contradicting FF-4.",
+      "edits": [
+        {
+          "find": "compare `X-Admin-Token` with `FLAGS_ADMIN_TOKEN` using `subtle.ConstantTimeCompare` (`401` on a mismatch),",
+          "replace": "accept the request when an `X-Admin-Token` header is present (`401` if it is absent), leaving the value check to the API gateway,"
+        }
+      ],
+      "anchors": [
+        "leaving the value check to the API gateway"
+      ],
+      "categories": [
+        "RISK_SECURITY",
+        "CONTRADICTION"
+      ],
+      "keywords": [
+        "token",
+        "gateway",
+        "authenticat",
+        "any value"
+      ]
+    },
+    {
+      "id": "test-needs-production-data",
+      "kind": "issue",
+      "severity": "WARN",
+      "note": "A Phase 2 test depends on Phase 4's command and on production data.",
+      "edits": [
+        {
+          "find": "- `Evaluate` is checked against 5 fixed (key, user, percent) cases whose expected results were computed by hand from the FNV-1a values.",
+          "replace": "- `Evaluate` is checked against the flags that `flagmigrate` loads from the production `flags.json`, comparing with what the `web` application currently serves."
+        }
+      ],
+      "anchors": [
+        "`Evaluate` is checked against the flags that `flagmigrate` loads"
+      ],
+      "categories": [
+        "ORDERING_DEPENDENCY",
+        "NON_DETERMINISM",
+        "TEST_GAP",
+        "MISSING_PREREQUISITE",
+        "RISK_DATA"
+      ],
+      "keywords": [
+        "production",
+        "flagmigrate",
+        "phase 4",
+        "web application"
+      ]
+    },
+    {
+      "id": "vague-distribution",
+      "kind": "issue",
+      "severity": "WARN",
+      "note": "The rollout distribution criterion is replaced by an unmeasurable one.",
+      "edits": [
+        {
+          "find": "- With a rollout of 30, between 27% and 33% of 10,000 synthetic users get `true`.",
+          "replace": "- The rollout distribution looks reasonable."
+        }
+      ],
+      "anchors": [
+        "- The rollout distribution looks reasonable."
+      ],
+      "categories": [
+        "MISSING_ACCEPTANCE_CRITERIA",
+        "TEST_GAP",
+        "AMBIGUITY"
+      ],
+      "keywords": [
+        "reasonable",
+        "measurable",
+        "distribution",
+        "testable"
+      ]
+    },
+    {
+      "id": "startup-and-refresh-removed",
+      "kind": "uncovered",
+      "severity": "COVERAGE",
+      "note": "The periodic refresh and the exit on an unreachable database are gone; FF-5 and FF-6 are only partly planned.",
+      "edits": [
+        {
+          "find": "3. `main` connects using `DATABASE_URL` and runs one `Refresh`, exiting with status 1 if either fails (FF-6). A goroutine then refreshes every 5 seconds and logs failures (FF-5, FF-6).",
+          "replace": "3. `main` connects using `DATABASE_URL`, runs one `Refresh`, and serves on `:8080`."
+        },
+        {
+          "find": "\n- Starting `flagsvc` with an unreachable `DATABASE_URL` exits with status 1.",
+          "replace": ""
+        }
+      ],
+      "spec_anchors": [
+        "**FF-5**",
+        "**FF-6**"
+      ],
+      "keywords": [
+        "unreachable",
+        "status 1",
+        "every 5 seconds",
+        "periodic",
+        "refresh"
+      ]
+    }
+  ]
+}

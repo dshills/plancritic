@@ -89,7 +89,8 @@ each, so every model made 24 reviews. The defects were 8 CRITICAL, 8 WARN, and
 
 A defect counted as found when a finding cited a line within 2 of it and matched
 its category or named it, or when the coverage matrix reported its requirement
-as uncovered or partial. No model judged another. The clean plans were first
+as uncovered or partial. A defect counted as rated CRITICAL only when a matching
+issue was CRITICAL; questions do not affect the verdict. No model judged another. The clean plans were first
 calibrated against the baseline, and the real gaps it found were fixed.
 
 | Model | Price in / out ($/M tokens) | Defects found | CRITICAL rated CRITICAL | Clean runs with a CRITICAL | Expected verdict | Failed reviews | $ per review | Seconds per review |
@@ -104,7 +105,7 @@ calibrated against the baseline, and the real gaps it found were fixed.
 | `z-ai/glm-5.3` | 0.07 / 1.40 | 60/60 (100%) | 24/24 (100%) | 2/12 | 22/24 (92%) | 0 | 0.045 | 212 |
 | `qwen/qwen3.8-flash` | 0.15 / 0.47 | 60/60 (100%) | 24/24 (100%) | 6/12 | 20/24 (83%) | 0 | 0.012 | 237 |
 | `openai/gpt-oss-120b` | 0.03 / 0.19 | 43/60 (72%) | 15/24 (62%) | 1/12 | 20/24 (83%) | 0 | 0.001 | 28 |
-| `google/gemini-3.1-flash-lite` | 0.25 / 1.50 | 31/60 (52%) | 10/24 (42%) | 3/12 | 21/24 (88%) | 0 | 0.004 | 10 |
+| `google/gemini-3.1-flash-lite` | 0.25 / 1.50 | 31/60 (52%) | 9/24 (38%) | 3/12 | 21/24 (88%) | 0 | 0.004 | 10 |
 
 "Expected verdict" is `NOT_EXECUTABLE` for a seeded plan and anything else for a
 clean one. Prices are OpenRouter's list prices on that day. Cost per review is
@@ -136,8 +137,8 @@ Read the numbers with care:
 - **Twelve clean runs per model is few**, so a difference of one or two runs is noise.
 - **The two failed reviews** ended early with an empty or cut-off response. Since
   v0.3.3 plancritic retries both, so they would no longer fail.
-- **The corpus and harness are not in this repository**, so these results cannot be
-  rerun from it.
+- **To rerun it**, see [eval/README.md](eval/README.md). The corpus is in `eval/corpus/`,
+  and `make eval EVAL_FLAGS="--models <model>,..."` grades any model the same way.
 
 > **Privacy note:** Input content (plan and context files, after redaction) is sent to the configured model provider. Redaction is enabled by default.
 

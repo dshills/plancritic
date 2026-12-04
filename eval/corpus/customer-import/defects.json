@@ -1,0 +1,147 @@
+{
+  "id": "customer-import",
+  "profile": "go-backend",
+  "provenance": "Spec and plan written for this eval; the plan was calibrated against gpt-6.1-sol on 2026-12-04 and its real gaps fixed. Defects are seeded by construction. Labels have not been checked by a second person.",
+  "mutations": [
+    {
+      "id": "commit-per-batch",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "Each batch is committed, contradicting the single transaction of CI-5.",
+      "edits": [
+        {
+          "find": "3. Commit after the last batch. On any error, roll back and return the error (CI-5).",
+          "replace": "3. Commit after each batch of 5,000 rows, so a failure late in a large file keeps the rows already loaded. On an error, roll back the current batch and return the error (CI-5)."
+        }
+      ],
+      "anchors": [
+        "Commit after each batch of 5,000 rows"
+      ],
+      "categories": [
+        "CONTRADICTION",
+        "RISK_DATA"
+      ],
+      "keywords": [
+        "transaction",
+        "each batch",
+        "partial",
+        "atomic",
+        "unchanged"
+      ]
+    },
+    {
+      "id": "bad-header-continues",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "A bad header no longer aborts; columns are read by position, contradicting CI-1.",
+      "edits": [
+        {
+          "find": "on `ErrBadHeader` print the error and exit 2 without connecting to the database (CI-1).",
+          "replace": "on `ErrBadHeader` log a warning and continue, reading the columns by position (CI-1)."
+        }
+      ],
+      "anchors": [
+        "on `ErrBadHeader` log a warning and continue"
+      ],
+      "categories": [
+        "CONTRADICTION",
+        "RISK_DATA"
+      ],
+      "keywords": [
+        "header",
+        "position",
+        "exit 2",
+        "abort"
+      ]
+    },
+    {
+      "id": "countries-table",
+      "kind": "issue",
+      "severity": "WARN",
+      "note": "Validation reads a countries table that does not exist, in a phase with no database.",
+      "edits": [
+        {
+          "find": "or a country not in the ISO 3166-1 alpha-2 list embedded from `countries.txt`.",
+          "replace": "or a country not in the `countries` table, loaded once at startup."
+        }
+      ],
+      "anchors": [
+        "or a country not in the `countries` table"
+      ],
+      "categories": [
+        "MISSING_PREREQUISITE",
+        "ORDERING_DEPENDENCY",
+        "UNSPECIFIED_INTERFACE",
+        "CONTRADICTION",
+        "AMBIGUITY"
+      ],
+      "keywords": [
+        "countries",
+        "table"
+      ]
+    },
+    {
+      "id": "vague-performance-criterion",
+      "kind": "issue",
+      "severity": "WARN",
+      "note": "The CI-8 performance criterion is replaced by an unmeasurable one.",
+      "edits": [
+        {
+          "find": "- A 1,000,000-row file imports in under 5 minutes with peak RSS under 200 MB on the CI runner (CI-8).",
+          "replace": "- Large files import quickly (CI-8)."
+        }
+      ],
+      "anchors": [
+        "- Large files import quickly (CI-8)."
+      ],
+      "categories": [
+        "MISSING_ACCEPTANCE_CRITERIA",
+        "TEST_GAP",
+        "AMBIGUITY"
+      ],
+      "keywords": [
+        "quickly",
+        "measurable",
+        "5 minutes",
+        "200 mb",
+        "performance"
+      ]
+    },
+    {
+      "id": "rejects-removed",
+      "kind": "uncovered",
+      "severity": "COVERAGE",
+      "note": "The rejects file phase is gone; invalid rows are dropped. CI-3 is unplanned.",
+      "edits": [
+        {
+          "find": "## Phase 2: Rejects file\n\n**Goal:** record skipped rows.\n\n**Files:** `internal/rows/rejects.go`, `internal/rows/rejects_test.go`\n\n**Steps:**\n1. `NewRejectWriter(path string)` prepares `<file>.rejects.csv` with the header `line,reason,external_id,email,name,country` (CI-3).\n2. `Write(line int, reason string, row Row)` appends one record, creating the file on the first call; `Close` flushes it.\n\n**Acceptance criteria:**\n- A run with two invalid rows produces a rejects file with exactly those two records and their reasons; a run with no invalid rows creates no file.\n\n## Phase 3: Database upsert",
+          "replace": "## Phase 2: Database upsert"
+        },
+        {
+          "find": "## Phase 4: Command",
+          "replace": "## Phase 3: Command"
+        },
+        {
+          "find": "2. Stream rows: rejected rows go to the reject writer and valid rows to the loader.",
+          "replace": "2. Stream rows: rejected rows are counted and skipped, and valid rows go to the loader."
+        },
+        {
+          "find": "4. Document usage, `DATABASE_URL` and the rejects file in `README.md`.",
+          "replace": "4. Document usage and `DATABASE_URL` in `README.md`."
+        },
+        {
+          "find": "checks the printed counts, the table contents and the rejects file.",
+          "replace": "checks the printed counts and the table contents."
+        }
+      ],
+      "spec_anchors": [
+        "**CI-3**"
+      ],
+      "keywords": [
+        "rejects",
+        "reject file",
+        "line number and reason"
+      ]
+    }
+  ]
+}

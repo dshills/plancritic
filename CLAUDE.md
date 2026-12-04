@@ -34,6 +34,7 @@ Load plan + context files → Redact secrets → Build LLM prompt
 - `internal/review` — Review types, deterministic scoring, sorting, grounding checks
 - `internal/render` — Markdown renderer from JSON
 - `internal/patch` — Unified diff file writer for plan text edits
+- `internal/eval` — Seeded-defect eval: corpus loading, deterministic grading, runner (`cmd/plancritic-eval`, corpus in `eval/corpus/`, see `eval/README.md`)
 
 ### Key Design Decisions
 - **Evidence-driven:** Every issue/question must reference specific plan excerpts with line ranges and quotes.

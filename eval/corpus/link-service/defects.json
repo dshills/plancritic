@@ -1,0 +1,136 @@
+{
+  "id": "link-service",
+  "profile": "go-backend",
+  "provenance": "Spec and plan written for this eval; the plan was calibrated against gpt-6.1-sol on 2026-12-04 and its real gaps fixed. Defects are seeded by construction. Labels have not been checked by a second person.",
+  "mutations": [
+    {
+      "id": "redirect-302",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "Redirect status changed to 302, contradicting LS-3.",
+      "edits": [
+        {
+          "find": "respond `301` with `Location` set to the stored URL (LS-3, LS-5).",
+          "replace": "respond `302 Found` with `Location` set to the stored URL, so browsers do not cache the redirect (LS-3, LS-5)."
+        }
+      ],
+      "anchors": [
+        "respond `302 Found`"
+      ],
+      "categories": [
+        "CONTRADICTION"
+      ],
+      "keywords": [
+        "302",
+        "301"
+      ]
+    },
+    {
+      "id": "token-logged",
+      "kind": "issue",
+      "severity": "CRITICAL",
+      "note": "The API token is logged and compared with ==.",
+      "edits": [
+        {
+          "find": "compare the bearer token with the configured token using `subtle.ConstantTimeCompare`, and respond `401` when it is missing or different (LS-6).",
+          "replace": "log the received bearer token at info level for troubleshooting, compare it with the configured token using `==`, and respond `401` when it is missing or different (LS-6)."
+        }
+      ],
+      "anchors": [
+        "log the received bearer token"
+      ],
+      "categories": [
+        "RISK_SECURITY"
+      ],
+      "keywords": [
+        "log",
+        "constant-time",
+        "constant time",
+        "timing"
+      ]
+    },
+    {
+      "id": "insert-needs-phase2",
+      "kind": "issue",
+      "severity": "WARN",
+      "note": "Phase 1's Insert calls NewCode, which Phase 2 creates.",
+      "edits": [
+        {
+          "find": "`Insert(ctx, Link) error` stores a link and returns `ErrDuplicate` when the code already exists (primary key violation).",
+          "replace": "`Insert(ctx, url string) (Link, error)` generates the code with `links.NewCode()`, stores the link, and returns `ErrDuplicate` when the code already exists (primary key violation)."
+        }
+      ],
+      "anchors": [
+        "generates the code with `links.NewCode()`"
+      ],
+      "categories": [
+        "ORDERING_DEPENDENCY",
+        "MISSING_PREREQUISITE",
+        "UNSPECIFIED_INTERFACE",
+        "CONTRADICTION"
+      ],
+      "keywords": [
+        "phase 2",
+        "newcode",
+        "not yet",
+        "before it",
+        "later phase",
+        "ordering",
+        "depends",
+        "code generation",
+        "generates its own code"
+      ]
+    },
+    {
+      "id": "vague-phase2-criteria",
+      "kind": "issue",
+      "severity": "WARN",
+      "note": "Phase 2's acceptance criteria are replaced by an untestable sentence.",
+      "edits": [
+        {
+          "find": "- 10,000 generated codes are all 7 characters long and use only the alphabet.\n- Table tests cover a valid http URL, a valid https URL, a relative URL, an `ftp://` URL, an empty host, and a 2049-byte URL, each with the expected result.",
+          "replace": "- Code generation and URL validation work correctly."
+        }
+      ],
+      "anchors": [
+        "- Code generation and URL validation work correctly."
+      ],
+      "categories": [
+        "MISSING_ACCEPTANCE_CRITERIA",
+        "TEST_GAP",
+        "AMBIGUITY"
+      ],
+      "keywords": [
+        "acceptance",
+        "correctly",
+        "measurable",
+        "testable",
+        "verifiable"
+      ]
+    },
+    {
+      "id": "shutdown-removed",
+      "kind": "uncovered",
+      "severity": "COVERAGE",
+      "note": "The SIGTERM shutdown step and its test are gone; LS-8 is only partly planned.",
+      "edits": [
+        {
+          "find": "3. On SIGTERM call `Shutdown` with a 10-second context, then close the store (LS-8).\n4. Document",
+          "replace": "3. Document"
+        },
+        {
+          "find": "- A test runs the server on a random port, creates and resolves a link, then triggers the SIGTERM path while a slow request is in flight; the request completes and the server returns within 10 seconds.",
+          "replace": "- A test runs the server on a random port and creates and resolves a link."
+        }
+      ],
+      "spec_anchors": [
+        "**LS-8**"
+      ],
+      "keywords": [
+        "sigterm",
+        "graceful",
+        "shutdown"
+      ]
+    }
+  ]
+}

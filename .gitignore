@@ -20,6 +20,9 @@ coverage.html
 .DS_Store
 Thumbs.db
 
+# Eval runs
+/eval/results/
+
 # Debug output
 plancritic-debug-prompt.txt
 
