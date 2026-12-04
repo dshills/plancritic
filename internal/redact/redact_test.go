@@ -123,3 +123,108 @@ func TestRedactJSONPreservesKey(t *testing.T) {
 		t.Error("key name should be preserved in redacted output")
 	}
 }
+
+// Specs and plans describe secrets in prose. None of these hold one, and
+// redacting them would show the model a document with holes in it.
+func TestRedactLeavesProseAlone(t *testing.T) {
+	for _, input := range []string{
+		"4. Bearer tokens: the word Bearer followed by a token",
+		"Set the Authorization header to Bearer <token>.",
+		"ANTHROPIC_API_KEY: the provider credential",
+		"Never put token=ghp_... in a URL.",
+		"The token: a string issued by the server.",
+		"password: required, at least 12 characters",
+		"Token: see below",
+		"Bearer tokens, which expire hourly, are refreshed.",
+		"token: per-request, never cached",
+		"DB_PASSWORD=${DB_PASSWORD}",
+		"api_key: $OPENAI_API_KEY",
+		"password: <token>",
+		`password: ""`,
+		"password: ********",
+		"API_KEY_FILE: /run/secrets/key",
+		`{"token": "${TOKEN}", "password": "", "api_key": null}`,
+	} {
+		if got := Redact(input); got != input {
+			t.Errorf("Redact(%q) = %q, want it unchanged", input, got)
+		}
+	}
+}
+
+func TestRedactKeepsKeyAndRedactsValue(t *testing.T) {
+	tests := []struct{ input, want string }{
+		// A value that ends its line is an assignment, whatever it looks like.
+		{"password: letmein", "password: [REDACTED]"},
+		{"password: hello!", "password: [REDACTED]"},
+		{"credentials: x", "credentials: [REDACTED]"},
+		{"password: hunter # dev only", "password: [REDACTED] # dev only"},
+		{"Authorization: Bearer abcdefgh", "Authorization: Bearer [REDACTED]"},
+		{`curl -H "Authorization: Bearer abcdefgh" https://api`, `curl -H "Authorization: Bearer [REDACTED]" https://api`},
+		{"DB_PASSWORD=s3cr3t-value", "DB_PASSWORD=[REDACTED]"},
+		{"OPENAI_API_KEY=sk-proj-abc123", "OPENAI_API_KEY=[REDACTED]"},
+		{`password: "two words"`, "password: [REDACTED]"},
+		// Inside a sentence, a value that does not look like a word.
+		{"password: hunter2 for dev", "password: [REDACTED] for dev"},
+		{"token: HunterTwo is set", "token: [REDACTED] is set"},
+		{"password: correct-horse-battery-staple was leaked", "password: [REDACTED] was leaked"},
+		{"token: MySecret-Token was leaked", "token: [REDACTED] was leaked"},
+		{"token=ghp_abcdef1234567890 and token: the rest", "token=[REDACTED] and token: the rest"},
+		// Inline fields and shell commands are assignments too.
+		{"{password: letmein, username: alice}", "{password: [REDACTED] username: alice}"},
+		{"PASSWORD=letmein USER=alice ./run", "PASSWORD=[REDACTED] USER=alice ./run"},
+		{"PASSWORD=letmein && make test", "PASSWORD=[REDACTED] && make test"},
+		{"password: !!!", "password: [REDACTED]"},
+		{"PASSWORD=letmein ./run", "PASSWORD=[REDACTED] ./run"},
+		{"token: 1234 used in production", "token: [REDACTED] used in production"},
+		{"password:\ntoken: hunter2", "password:\ntoken: [REDACTED]"},
+		{`{"password":" "}`, `{"password":"[REDACTED]"}`},
+		{`password: "${PASSWORD:-hunter2}"`, "password: [REDACTED]"},
+		{`secret_key: "{{ .Key | default 's3cret' }}"`, "secret_key: [REDACTED]"},
+		{"Authorization: Bearer abcdefgh (production)", "Authorization: Bearer [REDACTED] (production)"},
+		{"Authorization: Bearer abcdefgh, Content-Type: application/json", "Authorization: Bearer [REDACTED], Content-Type: application/json"},
+		// Quoted values are redacted unless they are a template reference.
+		{`password: "$ecret123"`, "password: [REDACTED]"},
+		{`password: "xxxxxxxx"`, "password: [REDACTED]"},
+		{`token: "ghp_..."`, "token: [REDACTED]"},
+		// JSON keeps its shape.
+		{`{"DB_PASSWORD":"hunter2","user":"x"}`, `{"DB_PASSWORD":"[REDACTED]","user":"x"}`},
+		{`{"token": 12345}`, `{"token": "[REDACTED]"}`},
+	}
+	for _, tt := range tests {
+		if got := Redact(tt.input); got != tt.want {
+			t.Errorf("Redact(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestBareSecretInsideASentence(t *testing.T) {
+	const rest = " and more words"
+	tests := []struct {
+		v    string
+		want bool
+	}{
+		{"the", false},
+		{"followed", false},
+		{"required,", false},
+		{"read-only", false},
+		{"hunter", false},
+		{"v2", false},
+		{"1234", true},
+		{"hunter2", true},
+		{"hello!x", true},
+		{"mysecretvalue", true},
+		{"HunterTwo", true},
+		{"sk-1234", true},
+		{"-abcdef", true},
+		{"ab--cdef", true},
+		{"<token>", false},
+		{"ghp_...", false},
+		{"xxxxxxxx", false},
+		{"[REDACTED]", false},
+	}
+	for _, tt := range tests {
+		if got := bareSecret(tt.v, ": ", rest); got != tt.want {
+			t.Errorf("bareSecret(%q) = %v, want %v", tt.v, got, tt.want)
+		}
+	}
+}

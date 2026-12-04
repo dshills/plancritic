@@ -167,6 +167,8 @@ Read the numbers with care:
   and `make eval EVAL_FLAGS="--models <model>,..."` grades any model the same way.
 
 > **Privacy note:** Input content (plan and context files, after redaction) is sent to the configured model provider. Redaction is enabled by default.
+>
+> Redaction replaces AWS keys, private key blocks, `Bearer` tokens, and values assigned to keys such as `password`, `token`, `api_key` or `DB_PASSWORD` with `[REDACTED]`, keeping the key name. So that plans which *describe* secrets stay readable, it tells an assignment from a sentence. A value that ends its line or is followed by another field, as in a config file or command (`password: letmein`, `PASSWORD=letmein USER=alice`), is always redacted. A value followed by more words (`token: a string issued by the server`, `Bearer tokens: ...`) is redacted only if it does not look like a word: it has a digit or symbol, an inner capital, or at least 12 letters. Quoted values are redacted unless empty or a reference such as `"${TOKEN}"`. Unquoted placeholders such as `<token>`, `${DB_PASSWORD}`, `$API_KEY`, `xxxx` or `ghp_...` are left as they are. Detection is pattern-based: it is a safeguard, not a guarantee.
 
 ## Usage
 
