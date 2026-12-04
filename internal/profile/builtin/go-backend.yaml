@@ -16,8 +16,10 @@ constraints:
       - Prefer small, well-maintained packages; avoid "frameworky" deps.
       - If plan claims "dependency-free" (or similar), then any dependency mention is a contradiction.
   database:
-    preferred: mysql8
+    default: mysql8
     rules:
+      - MySQL 8 is a default for plans whose spec and context name no database. When the spec or context chooses another database, a plan that follows it is correct; do not report the choice as a contradiction or risk.
+      - The rules below that are specific to MySQL apply only when the plan uses MySQL.
       - Use timestamp column names created_at, updated_at.
       - Default to VARCHAR(255) unless a smaller bound is certain.
       - Prefer implementing logic in Go over stored procedures.
@@ -49,8 +51,9 @@ checklists:
       - "Does the plan prefer stdlib alternatives where feasible?"
 
   - id: DB_REALISM
-    title: Database realism (MySQL 8+)
+    title: Database realism
     checks:
+      - "Does the plan use the database the spec or context names (MySQL 8 if none is named)?"
       - "Are schema changes described (DDL/migrations) with rollback?"
       - "Are created_at/updated_at used when adding timestamps?"
       - "Are column types realistic (VARCHAR(255) default unless bounded)?"

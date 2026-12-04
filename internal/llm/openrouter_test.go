@@ -76,7 +76,7 @@ func TestOpenRouterRequestShape(t *testing.T) {
 		t.Errorf("usage = %+v, want %+v", u, want)
 	}
 
-	// Non-Anthropic model: a plain string, no breakpoints, and medium
+	// Non-Anthropic model: a plain string, no breakpoints, and high
 	// reasoning effort when none is set.
 	if _, _, err := p.GenerateSegments(context.Background(), segs, Settings{Model: "openai/gpt-5.2"}); err != nil {
 		t.Fatal(err)
@@ -85,8 +85,8 @@ func TestOpenRouterRequestShape(t *testing.T) {
 	if s, ok := b["messages"].([]any)[0].(map[string]any)["content"].(string); !ok || s != "prefixctxplan" {
 		t.Errorf("non-Anthropic content should be one plain string: %v", b["messages"])
 	}
-	if r, _ := b["reasoning"].(map[string]any); r["effort"] != "medium" {
-		t.Errorf("no effort on a non-Anthropic model: want medium, got %v", b["reasoning"])
+	if r, _ := b["reasoning"].(map[string]any); r["effort"] != "high" {
+		t.Errorf("no effort on a non-Anthropic model: want high, got %v", b["reasoning"])
 	}
 	if b["model"] != "openai/gpt-5.2" {
 		t.Errorf("model = %v", b["model"])
@@ -479,8 +479,8 @@ func TestOpenRouterAllFallbacksInSequence(t *testing.T) {
 
 func TestOpenRouterEffort(t *testing.T) {
 	tests := []struct{ model, effort, want string }{
-		{"z-ai/glm-5.3-flash", "", "medium"},
-		{"z-ai/glm-5.3-flash", "high", "high"},
+		{"z-ai/glm-5.3-flash", "", "high"},
+		{"z-ai/glm-5.3-flash", "medium", "medium"},
 		{"anthropic/claude-sonnet-5.5", "", ""},
 		{"Anthropic/claude-sonnet-5.5", "", ""},
 		{"anthropic/claude-sonnet-5.5", "low", "low"},

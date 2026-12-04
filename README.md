@@ -64,10 +64,12 @@ plancritic check plan.md --provider openrouter --fast   # anthropic/claude-sonne
 Structured output, `--effort` (sent as `reasoning.effort`), and Anthropic prompt
 caching (with the `--cache-ttl` 1-hour tier) are passed through, each dropped and
 retried if the routed model rejects it. Without `--effort`, plancritic asks every
-model except Anthropic's for `medium`: left to its own default, `z-ai/glm-5.3-flash`
-spent 57k of 65k output tokens reasoning over a 367-line plan and truncated the review,
-and at `medium` it finished in about 10k. Anthropic models do not reason through
-OpenRouter unless asked, so they get no effort by default. Cache and reasoning tokens appear in
+model except Anthropic's for `high`: left to its own default, `z-ai/glm-5.3-flash`
+spent 57k of 65k output tokens reasoning over a 367-line plan and truncated the review.
+On the eval corpus `high` found nearly every defect at under half the time and cost
+of the model's own default, while `medium` missed defects that span plan phases (see
+below). Pass `--effort medium` for faster inner-loop reviews. Anthropic models do not
+reason through OpenRouter unless asked, so they get no effort by default. Cache and reasoning tokens appear in
 `meta.usage`. OpenRouter can report a provider failure inside an HTTP 200; plancritic
 treats that as a provider error (exit 4).
 
@@ -93,8 +95,8 @@ On 2026-12-04 eleven models reviewed the same plans through OpenRouter, with
 and a plan. Each plan was reviewed clean and with 5 seeded defects, 3 times
 each, so every model made 24 reviews. The defects were 8 CRITICAL, 8 WARN, and
 4 spec requirements whose plan steps were removed. Every review used `--spec`,
-`--profile go-backend` and the model's default effort (before plancritic sent
-`medium` by default; rerun with `make eval` to compare).
+`--profile go-backend` and the model's own default effort, before plancritic sent
+a default effort to OpenRouter (see "Effort" below).
 
 A defect counted as found when a finding cited a line within 2 of it and matched
 its category or named it, or when the coverage matrix reported its requirement
@@ -138,6 +140,21 @@ What the numbers say:
   - `z-ai/glm-5.3` once rated 30 issues CRITICAL on one clean plan.
   - `amazon/ergo-1.0` and these two took close to 4 minutes a review.
   - `openai/gpt-oss-120b` and `google/gemini-3.1-flash-lite` missed too much.
+
+**Effort.** The same eval, rerun for `z-ai/glm-5.3-flash` at each effort:
+
+| Effort | Defects found | CRITICAL rated CRITICAL | Clean runs with a CRITICAL | Expected verdict | Output tokens per review | $ per review | Seconds per review |
+|---|---|---|---|---|---|---|---|
+| model's own default | 60/60 (100%) | 24/24 (100%) | 0/12 | 24/24 (100%) | — | 0.009 | 90 |
+| `high` (plancritic's default) | 59/60 (98%) | 23/24 (96%) | 1/12 | 23/24 (96%) | 7,150 | 0.004 | 38 |
+| `medium` | 54/60 (90%) | 23/24 (96%) | 0/12 | 24/24 (100%) | 5,916 | 0.004 | 23 |
+
+At `medium` it never found two defects that span plan phases: a Phase 1 step
+calling a Phase 2 function, and a test that needs data a later phase loads. The
+one false alarm at `high` read the `go-backend` profile's MySQL default as a
+mandate on a PostgreSQL plan; the profile now says a spec's database choice wins.
+Its own default is the most thorough, but on a large plan it reasoned until the
+output cap.
 
 Read the numbers with care:
 
@@ -241,7 +258,7 @@ Common overrides:
 | `--strict` | false | Strict grounding mode (see below) |
 | `--model <id>` | — | Model override (default: `claude-opus-5-5`, `gpt-5.2`, `gemini-2.5-flash`, or `anthropic/claude-opus-5.5` on OpenRouter) |
 | `--fast` | false | Use the provider's cheaper, faster tier (`claude-sonnet-5-5`, `gpt-5-mini`, `gemini-2.5-flash-lite`); ignored when `--model` is set |
-| `--effort <level>` | — | Reasoning effort: `low`, `medium`, `high`, `xhigh`, `max` (default: the model's own, except `medium` for Gemini 3 and non-Anthropic OpenRouter models) |
+| `--effort <level>` | — | Reasoning effort: `low`, `medium`, `high`, `xhigh`, `max` (default: the model's own, except `medium` for Gemini 3 and `high` for non-Anthropic OpenRouter models) |
 | `--max-tokens <n>` | 16384 | Cap LLM response size; a response that hits the cap is salvaged and flagged (`meta.truncated`) rather than failed |
 | `--max-issues <n>` / `--max-questions <n>` | 50 / 20 | Caps on findings. When findings are left out, a WARN notice `ISSUE-TRUNC` (tagged `system`) says how many, and `summary.omitted_findings` carries the count the model reported |
 | `--temperature <float>` | 0.2 | LLM temperature |

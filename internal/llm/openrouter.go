@@ -192,9 +192,10 @@ func (o *OpenRouterProvider) GenerateSegments(ctx context.Context, segments []Se
 // openrouterDefaultEffort is sent when no --effort is given. Left to
 // their own default, some reasoning models think until the output cap:
 // z-ai/glm-5.3-flash spent 57,343 of 65,536 tokens reasoning over a
-// 367-line plan and a 466-line spec, truncating the review, and at medium
-// finished in about 10k. Medium also matches the Gemini 3 default.
-const openrouterDefaultEffort = "medium"
+// 367-line plan and a 466-line spec, truncating the review. On the eval
+// corpus (eval/README.md) it found 98% of seeded defects at high, against
+// 90% at medium, which missed defects that span plan phases.
+const openrouterDefaultEffort = "high"
 
 // openrouterEffort returns the reasoning effort to request: the caller's,
 // or the default for any model except Anthropic's. Those do not reason
