@@ -65,6 +65,7 @@ func newCheckCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Check if seed was explicitly set
 			f.hasSeed = cmd.Flags().Changed("seed")
+			preferModelProvider(f, cmd.Flags().Changed("provider"), cmd.Flags().Changed("model"))
 			planPath, err := resolvePlanPath(args, f.planFlag)
 			if err != nil {
 				return err
@@ -85,7 +86,7 @@ func newCheckCmd() *cobra.Command {
 	flags.BoolVar(&f.strict, "strict", envBool("PLANCRITIC_STRICT", false), "Enable strict grounding mode")
 	flags.StringVar(&f.providerName, "provider", envStr("PLANCRITIC_PROVIDER", ""), "LLM provider: anthropic, openai, gemini, or openrouter")
 	flags.StringVar(&f.model, "model", envStr("PLANCRITIC_MODEL", ""), "Model ID (e.g., claude-opus-5-5, gpt-5.2, gemini-2.5-flash)")
-	flags.StringVar(&f.effort, "effort", envStr("PLANCRITIC_EFFORT", ""), "Reasoning effort: low, medium, high, xhigh, or max (default: the model's own)")
+	flags.StringVar(&f.effort, "effort", envStr("PLANCRITIC_EFFORT", ""), "Reasoning effort: low, medium, high, xhigh, or max (default: the model's own; medium for Gemini 3 and non-Anthropic OpenRouter models)")
 	flags.BoolVar(&f.fast, "fast", envBool("PLANCRITIC_FAST", false), "Use the provider's cheaper, faster model tier (ignored when --model is set)")
 	flags.IntVar(&f.maxTokens, "max-tokens", envInt("PLANCRITIC_MAX_TOKENS", 16384), "Max response tokens (a truncated response is salvaged and flagged rather than failed)")
 	flags.IntVar(&f.maxIssues, "max-issues", envInt("PLANCRITIC_MAX_ISSUES", 50), "Max issues to return")
@@ -108,6 +109,33 @@ func newCheckCmd() *cobra.Command {
 	flags.BoolVar(&f.debug, "debug", false, "Save prompt to debug file")
 
 	return cmd
+}
+
+// preferModelProvider lets a --model given on the command line choose its
+// own provider when --provider was not given and PLANCRITIC_PROVIDER names
+// a different one. Without this, PLANCRITIC_PROVIDER=openai plus
+// --model z-ai/glm-5.3-flash would send an OpenRouter ID to OpenAI. An
+// explicit --provider flag is always respected.
+func preferModelProvider(f *checkFlags, providerFlagSet, modelFlagSet bool) {
+	if providerFlagSet || !modelFlagSet || f.providerName == "" {
+		return
+	}
+	implied := llm.ImpliedProvider(f.model)
+	if implied == "" || implied == canonicalProvider(f.providerName) {
+		return
+	}
+	if f.verbose {
+		fmt.Fprintf(os.Stderr, "--model %s implies provider %s; ignoring PLANCRITIC_PROVIDER=%s\n", f.model, implied, f.providerName)
+	}
+	f.providerName = ""
+}
+
+func canonicalProvider(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "google" {
+		return "gemini"
+	}
+	return name
 }
 
 func runCheck(ctx context.Context, planPath string, f *checkFlags) error {

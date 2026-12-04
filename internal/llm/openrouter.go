@@ -95,11 +95,11 @@ func (o *OpenRouterProvider) GenerateSegments(ctx context.Context, segments []Se
 			JSONSchema: &openaiJSONSchema{Name: "plancritic_review", Strict: true, Schema: s.OutputSchema},
 		}
 	}
-	if s.Effort != "" {
+	if effort := openrouterEffort(model, s.Effort); effort != "" {
 		// OpenRouter's effort enum covers the whole shared vocabulary
 		// (low, medium, high, xhigh, max) and sizes reasoning as a share
 		// of max_completion_tokens, so it is always bounded by the cap.
-		reqBody.Reasoning = &openrouterReasoning{Effort: s.Effort}
+		reqBody.Reasoning = &openrouterReasoning{Effort: effort}
 	}
 
 	var respBody []byte
@@ -187,6 +187,27 @@ func (o *OpenRouterProvider) GenerateSegments(ctx context.Context, segments []Se
 		return "", usage, fmt.Errorf("openrouter: no text content in response")
 	}
 	return text, usage, nil
+}
+
+// openrouterDefaultEffort is sent when no --effort is given. Left to
+// their own default, some reasoning models think until the output cap:
+// z-ai/glm-5.3-flash spent 57,343 of 65,536 tokens reasoning over a
+// 367-line plan and a 466-line spec, truncating the review, and at medium
+// finished in about 10k. Medium also matches the Gemini 3 default.
+const openrouterDefaultEffort = "medium"
+
+// openrouterEffort returns the reasoning effort to request: the caller's,
+// or the default for any model except Anthropic's. Those do not reason
+// through OpenRouter unless asked, so a default would switch extended
+// thinking on and add cost rather than bound it.
+func openrouterEffort(model, effort string) string {
+	if effort != "" {
+		return effort
+	}
+	if strings.HasPrefix(strings.ToLower(model), "anthropic/") {
+		return ""
+	}
+	return openrouterDefaultEffort
 }
 
 // openrouterContent builds the user message content: a plain string,

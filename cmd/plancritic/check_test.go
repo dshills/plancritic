@@ -2028,3 +2028,29 @@ func TestRunCheckModelOmittedFindingsAddsNotice(t *testing.T) {
 		t.Errorf("a cached review should carry the same notice and count: %+v", again.Summary)
 	}
 }
+
+func TestPreferModelProvider(t *testing.T) {
+	tests := []struct {
+		name                  string
+		provider, model       string
+		providerSet, modelSet bool
+		want                  string
+	}{
+		{"env provider, model implies another", "openai", "z-ai/glm-5.3-flash", false, true, ""},
+		{"env provider, model agrees", "openai", "gpt-6.1-sol", false, true, "openai"},
+		{"google alias agrees with gemini model", "google", "gemini-3-pro", false, true, "google"},
+		{"env provider, model implies none", "openai", "my-alias", false, true, "openai"},
+		{"explicit --provider wins", "openai", "z-ai/glm-5.3-flash", true, true, "openai"},
+		{"model from the environment too", "openai", "z-ai/glm-5.3-flash", false, false, "openai"},
+		{"no provider", "", "z-ai/glm-5.3-flash", false, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &checkFlags{providerName: tt.provider, model: tt.model}
+			preferModelProvider(f, tt.providerSet, tt.modelSet)
+			if f.providerName != tt.want {
+				t.Errorf("provider = %q, want %q", f.providerName, tt.want)
+			}
+		})
+	}
+}

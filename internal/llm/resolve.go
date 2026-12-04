@@ -179,6 +179,25 @@ func (m *modelOverride) GenerateSegments(ctx context.Context, segments []Segment
 	return m.Provider.Generate(ctx, ConcatSegments(segments), s)
 }
 
+// ImpliedProvider returns the provider a model ID selects on its own,
+// as ResolveProvider infers it without --provider: an explicit
+// "provider:" prefix, a claude/gpt/gemini name, or an OpenRouter
+// vendor/model ID. It returns "" when the ID implies none.
+func ImpliedProvider(model string) string {
+	lower := strings.ToLower(strings.TrimSpace(model))
+	switch {
+	case strings.HasPrefix(lower, "anthropic:"), strings.HasPrefix(lower, "claude"):
+		return "anthropic"
+	case strings.HasPrefix(lower, "openai:"), strings.HasPrefix(lower, "gpt"):
+		return "openai"
+	case strings.HasPrefix(lower, "gemini"): // also "gemini:"
+		return "gemini"
+	case strings.HasPrefix(lower, "openrouter:"), isOpenRouterModelID(lower):
+		return "openrouter"
+	}
+	return ""
+}
+
 // stripProviderPrefix removes a leading "provider:" prefix from a model name.
 func stripProviderPrefix(model string) string {
 	for _, prefix := range []string{"anthropic:", "openai:", "gemini:", "openrouter:"} {

@@ -76,8 +76,8 @@ func TestOpenRouterRequestShape(t *testing.T) {
 		t.Errorf("usage = %+v, want %+v", u, want)
 	}
 
-	// Non-Anthropic model: a plain string, no breakpoints, no reasoning
-	// field when no effort is set.
+	// Non-Anthropic model: a plain string, no breakpoints, and medium
+	// reasoning effort when none is set.
 	if _, _, err := p.GenerateSegments(context.Background(), segs, Settings{Model: "openai/gpt-5.2"}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +85,8 @@ func TestOpenRouterRequestShape(t *testing.T) {
 	if s, ok := b["messages"].([]any)[0].(map[string]any)["content"].(string); !ok || s != "prefixctxplan" {
 		t.Errorf("non-Anthropic content should be one plain string: %v", b["messages"])
 	}
-	if _, ok := b["reasoning"]; ok {
-		t.Error("no effort: no reasoning field")
+	if r, _ := b["reasoning"].(map[string]any); r["effort"] != "medium" {
+		t.Errorf("no effort on a non-Anthropic model: want medium, got %v", b["reasoning"])
 	}
 	if b["model"] != "openai/gpt-5.2" {
 		t.Errorf("model = %v", b["model"])
@@ -474,5 +474,42 @@ func TestOpenRouterAllFallbacksInSequence(t *testing.T) {
 	}
 	if len(*bodies) != openrouterMaxFallbacks+1 {
 		t.Errorf("expected %d requests, got %d", openrouterMaxFallbacks+1, len(*bodies))
+	}
+}
+
+func TestOpenRouterEffort(t *testing.T) {
+	tests := []struct{ model, effort, want string }{
+		{"z-ai/glm-5.3-flash", "", "medium"},
+		{"z-ai/glm-5.3-flash", "high", "high"},
+		{"anthropic/claude-sonnet-5.5", "", ""},
+		{"Anthropic/claude-sonnet-5.5", "", ""},
+		{"anthropic/claude-sonnet-5.5", "low", "low"},
+	}
+	for _, tt := range tests {
+		if got := openrouterEffort(tt.model, tt.effort); got != tt.want {
+			t.Errorf("openrouterEffort(%q, %q) = %q, want %q", tt.model, tt.effort, got, tt.want)
+		}
+	}
+}
+
+func TestImpliedProvider(t *testing.T) {
+	tests := map[string]string{
+		"claude-opus-5-5":       "anthropic",
+		"anthropic:my-alias":    "anthropic",
+		"gpt-6.1-sol":           "openai",
+		"openai:o9":             "openai",
+		"gemini-3-pro":          "gemini",
+		"gemini:x":              "gemini",
+		"z-ai/glm-5.3-flash":    "openrouter",
+		"openrouter:x":          "openrouter",
+		"  Z-AI/GLM-5.3-Flash ": "openrouter",
+		"models/gemini-3-pro":   "",
+		"my-alias":              "",
+		"":                      "",
+	}
+	for in, want := range tests {
+		if got := ImpliedProvider(in); got != want {
+			t.Errorf("ImpliedProvider(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

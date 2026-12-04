@@ -230,23 +230,10 @@ func IsSupportedProvider(provider string) bool {
 	return llm.IsSupportedProvider(provider)
 }
 
+// ProviderForModel returns the provider a model ID implies on its own
+// (see "Configuration" in the README), or "" when it implies none.
 func ProviderForModel(model string) string {
-	model = strings.ToLower(strings.TrimSpace(model))
-	switch {
-	case strings.HasPrefix(model, "anthropic:"), strings.HasPrefix(model, "claude"):
-		return "anthropic"
-	case strings.HasPrefix(model, "openai:"), strings.HasPrefix(model, "gpt"):
-		return "openai"
-	case strings.HasPrefix(model, "gemini:"), strings.HasPrefix(model, "gemini"):
-		return "gemini"
-	case strings.HasPrefix(model, "openrouter:"):
-		return "openrouter"
-	case strings.Contains(model, "/") && !strings.HasPrefix(model, "models/"):
-		// OpenRouter's vendor/model IDs, e.g. "anthropic/claude-opus-5.5".
-		return "openrouter"
-	default:
-		return ""
-	}
+	return llm.ImpliedProvider(model)
 }
 
 func DefaultModelForProvider(provider string) string {
