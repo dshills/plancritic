@@ -8,7 +8,7 @@ import (
 	"github.com/dshills/plancritic/internal/reviewer"
 )
 
-var version = "0.3.3"
+var version = "0.4.0"
 
 func main() {
 	root := newServeCmd()
